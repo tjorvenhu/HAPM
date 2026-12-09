@@ -459,7 +459,13 @@ anspringt.
   Art (WAF, Szenario, von Hand), häufigste Szenarien, Länder, Quellen, Ziele,
   Pfade, aktive Sperren, Größe der Community-Blocklist.
 - **Übersicht:** Kennzahlen und Zeilen zu CrowdSec.
-- **Updates:** beide Abbilder lassen sich wie HAProxy aktualisieren.
+- **Updates:** beide Abbilder lassen sich wie HAProxy aktualisieren. Eine neue
+  Fassung von CrowdSec kann die WAF ohne Vorwarnung ändern (1.8.3 lehnte jede
+  Anfrage über HTTP/2 und 3 ab, siehe `url=pathq`). Wer sicher gehen will,
+  nimmt `crowdsec` und `crowdsec-bouncer` aus den selbsttätigen Updates, lässt
+  die Mail „Update verfügbar" an und spielt eine neue Fassung erst nach einem
+  grünen `pnpm crowdsec:verify` ein (das Skript holt dieselbe Fassung, siehe
+  „Prüfen").
 - **Benachrichtigungen**, Gruppe „CrowdSec" (nur, wo CrowdSec installiert ist):
   `crowdsec_down`, wenn CrowdSec oder der Bouncer zwei Prüfungen in Folge nicht
   läuft. Gemeldet wird nur, solange CrowdSec ein Ziel schützt, denn dann lässt
