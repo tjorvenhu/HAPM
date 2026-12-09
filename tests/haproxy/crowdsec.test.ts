@@ -272,4 +272,15 @@ describe('crowdsecSpoeConfig', () => {
       expect(line).not.toMatch(/version=req\.ver /);
     }
   });
+
+  it('gibt die Adresse ohne Schema und Host weiter, sonst lehnt CrowdSec 1.8.3 jede Anfrage über HTTP/2 und 3 ab', () => {
+    const lines = crowdsecSpoeConfig()
+      .split('\n')
+      .filter((line) => line.trim().startsWith('args '));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line).toContain(' url=pathq ');
+      expect(line).not.toMatch(/ url=url /);
+    }
+  });
 });

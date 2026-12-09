@@ -306,9 +306,18 @@ function crowdsecComplete(lines: readonly string[]): boolean {
  */
 const SPOE_VERSION = 'req.ver,regsub(^3,2)';
 
+/**
+ * Der Bouncer reicht `url` als `X-Crowdsec-Appsec-Uri` an die WAF. HAProxys
+ * `url` ist bei HTTP/2 und HTTP/3 die volle Form (`https://host/pfad`), und
+ * CrowdSec ab 1.8.3 lehnt die ab („protocol error malformed_uri (unexpected
+ * scheme "https")", 403 für jede solche Anfrage). `pathq` ist immer Pfad mit
+ * Query, wie bei HTTP/1.1.
+ */
+const SPOE_URL = 'pathq';
+
 export function crowdsecSpoeConfig(): string {
   const args = `remediation=var(txn.crowdsec.remediation) id=unique-id method=method path=path query=query version=${SPOE_VERSION} headers=req.hdrs`;
-  const tail = 'url=url ssl=ssl_fc src-ip=src src-port=src_port';
+  const tail = `url=${SPOE_URL} ssl=ssl_fc src-ip=src src-port=src_port`;
   return [
     '# Von HAPM geschrieben. Wird beim nächsten Schreiben ersetzt.',
     '[crowdsec]',

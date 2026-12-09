@@ -346,9 +346,16 @@ Regel in CrowdSec abzuschalten geht nicht: `RemoveOutBandRuleByID(920430)` und
 nennt, die es aber nicht gibt, beendet CrowdSec beim Start (`fatal`). Ändert
 sich die SPOE-Datei mit einem Update, lädt `lib/bootstrap.ts` HAProxy neu
 (`reloadForCrowdsec`), sonst gälte sie erst nach dem nächsten Vorgang.
-Nebenbei: der Bouncer gibt das Argument `url` als Adresse an die WAF weiter, bei
-HTTP/2 und HTTP/3 ist das die volle Form (`https://host/pfad`). Das löst keine
-Regel aus.
+**Die Adresse geht ohne Schema und Host an die WAF** (`url=pathq`). Der
+Bouncer gibt das Argument `url` als `X-Crowdsec-Appsec-Uri` weiter. Bis
+Dezember 2026 stand dort HAProxys `url`, und das ist bei HTTP/2 und HTTP/3 die
+volle Form (`https://host/pfad`). CrowdSec 1.8.2 nahm sie hin, 1.8.3 lehnt sie
+ab (`protocol error malformed_uri (unexpected scheme "https")`): nach dem
+selbsttätigen Update am 9. Dezember 2026 bekam jede Anfrage über HTTP/2 und 3
+ein 403, nur HTTP/1.1 ging durch. Die vielen 403 ließen danach die
+Log-Szenarien (`http-probing`) echte Benutzer sperren. `pathq` ist immer Pfad
+mit Query, wie bei HTTP/1.1 (geprüft gegen 1.8.2 und 1.8.3: volle Form 200 und
+403, Pfad beide 200).
 
 **Abgelehnt wird mit 403** über die Fehlerseite von HAPM (`errorfile 403`), also
 im Aussehen der übrigen Fehlerseiten.
