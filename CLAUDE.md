@@ -168,8 +168,8 @@ Die Tests gegen die Datenbank (Treiber, Konten, `hapm-admin`) laufen nur, wenn
 sagen das. Wie man eines startet, steht in `tests/helpers/test-database.ts`.
 Was nur ein echtes HAProxy zeigen kann (Passwortsperre, Fehlerseiten), prüft
 `pnpm haproxy:verify-pages` mit Docker, HTTPS zum Ziel `pnpm haproxy:verify-tls`,
-CrowdSec (WAF, Sperren, Freigaben) gegen echtes HAProxy, CrowdSec und Bouncer
-`pnpm crowdsec:verify`, den Abgleich zwischen Knoten (anwenden, ablehnen,
+CrowdSec (WAF über HTTP/1.1, 2 und 3, mit und ohne OWASP, Sperren, Freigaben)
+gegen echtes HAProxy, CrowdSec und Bouncer `pnpm crowdsec:verify`, den Abgleich zwischen Knoten (anwenden, ablehnen,
 zurücktauschen) `pnpm sync:verify`, DNS über RFC 2136 samt acme.sh gegen BIND
 und Pebble `pnpm dns:verify`. Den ganzen Stack lokal:
 `docker compose -f docker-compose.dev.yml up -d --build`.

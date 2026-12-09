@@ -2,7 +2,7 @@
 title: "CrowdSec (WAF) mit HAProxy: SPOA-Bouncer, Stolperfallen, Prüfen mit Docker"
 summary: "Was bei CrowdSec (SPOA-Bouncer, AppSec/OWASP, HTTP/2 und 3, Updates von CrowdSec, Whitelists, Anwendungen je Ziel) erst gegen echte Container auffiel, Prüfen mit Wegwerf-Containern, Massen-403 nach Updates untersuchen. Vor Änderungen an lib/crowdsec lesen."
 tags: ["crowdsec","stolperfalle","haproxy","docker","tests"]
-updated: "2026-12-09T20:36:27.443Z"
+updated: "2026-12-09T21:08:22.946Z"
 ---
 
 # CrowdSec (WAF) mit HAProxy: Stolperfallen
@@ -11,14 +11,18 @@ Aufbau und Entscheidungen stehen in `docs/crowdsec.md`. Hier nur, was erst gegen
 
 ## Updates von CrowdSec brechen still (Dezember 2026)
 
-`crowdsecurity/crowdsec:latest` wird selbsttätig aktualisiert (Updates je Bestandteil, 04:00). 1.8.3 lehnte `X-Crowdsec-Appsec-Uri` in voller Form ab (`protocol error malformed_uri (unexpected scheme "https")`), HAPM schickte bis dahin `url=url` in `spoe.cfg`: jede Anfrage über HTTP/2 und 3 bekam 403, HTTP/1.1 ging durch. Folge: die vielen 403 ließen `http-probing` echte Benutzer sperren (Nextcloud-, Immich-Apps). Lösung: `url=pathq` (`SPOE_URL` in `lib/haproxy/config.ts`).
+`crowdsecurity/crowdsec:latest` wird selbsttätig aktualisiert (Updates je Bestandteil, 04:00). 1.8.3 lehnte `X-Crowdsec-Appsec-Uri` in voller Form ab (`protocol error malformed_uri (unexpected scheme "https")`), HAPM schickte bis dahin `url=url` in `spoe.cfg`: jede Anfrage über HTTP/2 und 3 bekam 403 (und HTTP/1.1 mit voller Adresse in der Anfragezeile). Folge: die vielen 403 ließen `http-probing` echte Benutzer sperren (Nextcloud-, Immich-Apps). Lösung: `url=pathq` (`SPOE_URL` in `lib/haproxy/config.ts`).
 
 **Erkennen:** `get_crowdsec_stats` zeigt fast nur „protocol error: …“ als WAF-Treffer, Pfade beginnen mit `https://`; `get_haproxy_log` mit filter 2xx und query `HTTP/2.0` liefert 0 Treffer; `PR--` mit `<NOSRV>` in den 403-Zeilen. Vergleich der Versionen: `get_updates` (Lauf `component: crowdsec`).
 **Achtung beim Auswerten:** Statistik und Alarmliste der MCP-Werkzeuge nehmen nur die neuesten 5000 bzw. 200 Alarme (`truncated: true`); leere Stunden/Tage davor sind dann kein Beleg für „vorher nichts“. Das HAProxy-Log durchsucht nur die letzten 20 000 Zeilen.
 
 ## Prüfen
 
-`pnpm crowdsec:verify` (`scripts/verify-crowdsec.ts`): HAProxy, CrowdSec, Bouncer und Ziel in einem Docker-Netz, 2 bis 4 Minuten. Unter Windows aus Git Bash, Docker Desktop muss laufen. Prüft per curl mit HTTP/1.1, sieht Fehler nur bei HTTP/2 also nicht.
+`pnpm crowdsec:verify` (`scripts/verify-crowdsec.ts`), etwa 5 Minuten, aus Git Bash, Docker Desktop muss laufen. Holt die Abbilder vorher (prüft also, was das nächste Update brächte), nennt die Fassung von CrowdSec, prüft normalen Verkehr und Angriffe über HTTP/1.1, 2 und 3, ohne und mit OWASP. Andere Fassung: `HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.2`, `HAPM_VERIFY_BOUNCER_IMAGE=…`.
+- curl mit HTTP/3 gibt es nur in `debian:trixie-slim` (apt curl 8.14 mit nghttp3); `curlimages/curl` und Alpine haben kein HTTP3. curl aus Git Bash kann nicht einmal h2.
+- Jede Anfrage prüft `%{http_version}`: sonst weicht curl still aus. Die 403-Fehlerseiten von HAPM antworten mit `HTTP/1.0`, curl meldet dann „1“.
+- Alarme von CrowdSec landen mit Verzögerung: vor einem Abschnitt, der „keine neuen Alarme“ prüft, ein paar Sekunden warten, sonst zählen Proben davor mit.
+- Gegenprobe für eine Prüfung: den Fehler kurz wieder einbauen (z. B. `SPOE_URL = 'url'`), Skript muss rot werden, dann `git checkout -- <datei>`.
 
 **Zwei Versionen nebeneinander vergleichen (Wegwerf, ohne HAProxy):**
 ```
@@ -27,13 +31,12 @@ docker run -d --name hapm-csprobe-a -p 17431:7422 -e CROWDSEC_BYPASS_DB_VOLUME_C
   crowdsecurity/crowdsec:latest      # zweiter mit :v1.8.2 auf 17432
 ```
 - Ohne `CROWDSEC_BYPASS_DB_VOLUME_CHECK` beendet sich das Abbild sofort.
-- Sammlungen über `COLLECTIONS`, nicht per `cscli` nachträglich: nennt `acquis.d` eine appsec-config, die es noch nicht gibt, hängt CrowdSec in einer Neustart-Schleife (`fatal … no appsec-config found`).
-- Warten, bis `cscli appsec-configs list -o raw | grep appsec-default` trifft, dann `acquis.d/appsec.yaml` (`source: appsec`, `listen_addr: 0.0.0.0:7422`, `appsec_configs: [crowdsecurity/appsec-default]`, `labels: {type: appsec}`) per `MSYS_NO_PATHCONV=1 docker cp "$(cygpath -w datei)" …` hinein, `docker restart`. Die Datei vorher prüfen (`ls`): fehlt sie, meldet docker cp „GetFileAttributesEx … nicht gefunden“.
+- Sammlungen über `COLLECTIONS`, nicht per `cscli` nachträglich: nennt `acquis.d` eine appsec-config, die es noch nicht gibt, hängt CrowdSec in einer Neustart-Schleife (`fatal … no appsec-config found`). Im laufenden Container: erst `cscli collections install`, dann Quellen ändern, dann `docker restart`.
+- Warten, bis `cscli appsec-configs list -o raw | grep appsec-default` trifft, dann `acquis.d/appsec.yaml` (`source: appsec`, `listen_addr: 0.0.0.0:7422`, `appsec_configs: [crowdsecurity/appsec-default]`, `labels: {type: appsec}`) per `MSYS_NO_PATHCONV=1 docker cp "$(cygpath -w datei)" …` hinein, `docker restart`. Datei vorher prüfen (`ls`): fehlt sie, meldet docker cp „GetFileAttributesEx … nicht gefunden“.
 - Anfragen per curl an `127.0.0.1:<port>` mit `X-Crowdsec-Appsec-Ip/-Uri/-Host/-Verb/-Api-Key`; Antwort `{"action":"ban","http_status":403}` bei Treffer, Grund in `docker logs`. `REQUEST_HEADERS:Host` kommt aus `X-Crowdsec-Appsec-Host`.
 - WAF-Probe für OWASP-Ausnahmen: `POST /wp-admin/post.php` mit `action=editpost&content=<script>alert(document.cookie)</script>`.
 - Whitelist prüfen: Datei nach `/etc/crowdsec/parsers/s02-enrich/`, Neustart, `cscli explain --type haproxy --log '<HAProxy-Logzeile>'` → „ignored by whitelist".
-- Was HAProxy über HTTP/2 an Sample-Fetches liefert: `haproxy:lts` mit `bind :8080 proto h2` und `http-request return … lf-string "%[url] %[pathq]"`, Anfrage aus `curlimages/curl --http2-prior-knowledge` im selben Docker-Netz (curl aus Git Bash kann kein h2).
-- Danach Container entfernen.
+- Sample-Fetches von HAProxy über HTTP/2 ansehen: `haproxy:lts` mit `bind :8080 proto h2` und `http-request return … lf-string "%[url] %[pathq]"`, Anfrage aus `curlimages/curl --http2-prior-knowledge` im selben Docker-Netz.
 
 **CRS-Regel im Dev-Stack:** zweiten AppSec-Listener in `hapm-dev-crowdsec` (`acquis.d/zz-test-crs.yaml`, Port 7424), aus `hapm-dev` per curl, Schlüssel aus `/run/secrets/bouncer_key_hapm`, Treffer mit `cscli alerts list` und `cscli alerts inspect <id> -d`.
 
@@ -41,6 +44,7 @@ docker run -d --name hapm-csprobe-a -p 17431:7422 -e CROWDSEC_BYPASS_DB_VOLUME_C
 
 - Regel 920430 greift bei HTTP/3: `version=req.ver,regsub(^3,2)` in `spoe.cfg`.
 - Regel 911100 erlaubt ab Werk nur GET HEAD POST OPTIONS: `crs-plugins/hapm/hapm-config.conf` (`renderCrsMethods`), für alle Hosts.
+- Ohne Browser-Kopfzeilen (Accept, User-Agent eines Werkzeugs) zählt CRS schon Punkte: Proben mit Browser-Kopfzeilen schicken.
 - CRS-Regeln lassen sich per Hook nicht abschalten (`RemoveOutBandRuleByID` wirkungslos), Einstellungen gehen über Plugin-Dateien (`*-config.conf`, `*-before.conf`, Regeln, `*-after.conf`).
 
 ## Anwendungen je Ziel (`lib/crowdsec/apps.ts`)

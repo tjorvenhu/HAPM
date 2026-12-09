@@ -17,12 +17,27 @@
  *  - `haproxy -c` nimmt die Zeilen in mehreren Fassungen an,
  *  - die WAF lehnt eine Anfrage auf `/.env` mit 403 ab, nur bei Zielen mit
  *    CrowdSec, global bei allen, und der Alarm nennt die Domain,
+ *  - normaler Verkehr geht über HTTP/1.1, HTTP/2 und HTTP/3 durch, ohne Alarm
+ *    und ohne Sperre, und die WAF lehnt über jedes der drei Angriffe ab; das
+ *    Ganze ohne und mit den OWASP-Regeln,
  *  - eine Sperre von Hand trifft die Adresse, eine Freigabe hebt sie auf,
  *  - ein Szenario aus dem Log von HAProxy trägt das Backend (`target_backend`),
  *  - ohne Bouncer gehen Anfragen durch.
  *
+ * Die Protokolle einzeln, weil HAProxy je Protokoll anderes an den Bouncer
+ * gibt: CrowdSec 1.8.3 lehnte jede Anfrage über HTTP/2 und 3 ab, weil `url`
+ * dort die volle Form hat, und eine Prüfung nur über HTTP/1.1 sah das nicht.
+ * Die Anfragen schickt curl aus Debian (das einzige gängige Abbild mit HTTP/3),
+ * und jede prüft, dass wirklich das verlangte Protokoll ausgehandelt wurde.
+ *
+ * Die Abbilder werden vorher geholt: geprüft wird, was das nächste
+ * selbsttätige Update einspielen würde. Eine andere Fassung prüfen:
+ *   HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.2 pnpm crowdsec:verify
+ *   HAPM_VERIFY_BOUNCER_IMAGE=crowdsecurity/spoa-bouncer:<tag> pnpm crowdsec:verify
+ *
  * Wer `CROWDSEC_LINES`, die SPOE-Datei oder die Dateien für CrowdSec ändert,
- * lässt dieses Skript laufen.
+ * lässt dieses Skript laufen, ebenso vor dem Freigeben einer neuen Fassung von
+ * CrowdSec oder dem Bouncer.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -40,7 +55,15 @@ import {
   syncCrowdsecBackend,
   type CreateServiceInput,
 } from '../lib/haproxy/config';
-import { renderAcquis, renderBackendParser, renderBouncerConfig, BASE_COLLECTIONS } from '../lib/crowdsec/files';
+import {
+  renderAcquis,
+  renderBackendParser,
+  renderBouncerConfig,
+  renderCrsMethods,
+  BASE_COLLECTIONS,
+  CRS_COLLECTION,
+  type CrsMode,
+} from '../lib/crowdsec/files';
 import { parseAlerts, parseDecisions } from '../lib/crowdsec/data';
 
 const NETWORK = 'hapm-verify-crowdsec';
@@ -48,6 +71,9 @@ const PREFIX = 'hapm-verify-cs';
 const PORT = 18443;
 const KEY = 'verify0123456789abcdef0123456789abcdef';
 const VERSIONS = ['2.4', '2.8', '3.0', 'lts'];
+const CROWDSEC_IMAGE = process.env.HAPM_VERIFY_CROWDSEC_IMAGE || 'crowdsecurity/crowdsec:latest';
+const BOUNCER_IMAGE = process.env.HAPM_VERIFY_BOUNCER_IMAGE || 'crowdsecurity/spoa-bouncer:latest';
+const CLIENT_IMAGE = 'debian:trixie-slim';
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const quiet = (args: string[]) => spawnSync('docker', args, { encoding: 'utf8' });
@@ -90,9 +116,14 @@ function config(global: boolean): string {
   return syncCrowdsecBackend(text, `${PREFIX}-bouncer:7423`);
 }
 
+/** Unter Docker Desktop meldet inotify Änderungen an eingebundenen Dateien nicht. */
+function acquis(crs: CrsMode): string {
+  return renderAcquis(crs).replace('labels:\n  type: haproxy', 'poll_without_inotify: true\nlabels:\n  type: haproxy');
+}
+
 function stage(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hapm-crowdsec-'));
-  for (const sub of ['etc/certs', 'etc/errors', 'etc/hapm-crowdsec', 'run', 'cs/acquis', 'cs/parser', 'cs/secrets', 'cs/bouncer', 'log']) {
+  for (const sub of ['etc/certs', 'etc/errors', 'etc/hapm-crowdsec', 'run', 'cs/acquis', 'cs/crs', 'cs/parser', 'cs/secrets', 'cs/bouncer', 'log']) {
     mkdirSync(join(dir, sub), { recursive: true });
   }
   // Ein Zertifikat für beide Namen, selbst signiert: strict-sni will eines.
@@ -110,8 +141,8 @@ function stage(): string {
   writeFileSync(join(dir, 'etc/hapm-crowdsec/spoe.cfg'), crowdsecSpoeConfig());
   writeFileSync(join(dir, 'etc/hapm-crowdsec/allow.lst'), '');
   writeFileSync(join(dir, 'etc/haproxy.cfg'), config(false));
-  // Unter Docker Desktop meldet inotify Änderungen an eingebundenen Dateien nicht.
-  writeFileSync(join(dir, 'cs/acquis/hapm.yaml'), renderAcquis('off').replace('labels:\n  type: haproxy', 'poll_without_inotify: true\nlabels:\n  type: haproxy'));
+  writeFileSync(join(dir, 'cs/acquis/hapm.yaml'), acquis('off'));
+  writeFileSync(join(dir, 'cs/crs/hapm-config.conf'), renderCrsMethods());
   writeFileSync(join(dir, 'cs/parser/hapm-backend.yaml'), renderBackendParser());
   writeFileSync(join(dir, 'cs/secrets/bouncer_key_hapm'), KEY);
   writeFileSync(
@@ -153,6 +184,127 @@ function cscli(args: string[]): string {
   return docker(['exec', `${PREFIX}-crowdsec`, 'cscli', ...args]);
 }
 
+type Proto = '1.1' | '2' | '3';
+const PROTOS: readonly Proto[] = ['1.1', '2', '3'];
+const PROTO_FLAG: Record<Proto, string> = { '1.1': '--http1.1', '2': '--http2', '3': '--http3-only' };
+/** Wie ein Browser: ohne Accept und mit einem Werkzeug als User-Agent zählen die OWASP-Regeln schon Punkte. */
+const BROWSER_HEADERS = [
+  'user-agent: Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+  'accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+  'accept-language: de-DE,de;q=0.9,en;q=0.8',
+];
+
+interface CurlOptions {
+  method?: string;
+  body?: string;
+  type?: string;
+  headers?: string[];
+  /** Nur HTTP/1.1: die Zeile der Anfrage, etwa die volle Form `https://host/pfad`. */
+  target?: string;
+}
+
+/** Eine Anfrage aus dem Client-Container, über das verlangte Protokoll und ohne Ausweichen auf ein anderes. */
+function curl(proto: Proto, host: string, path: string, options: CurlOptions = {}): { status: number; version: string } {
+  const args = [
+    'exec', `${PREFIX}-client`, 'curl', '-sk', '-o', '/dev/null', '-w', '%{http_code} %{http_version}', '--max-time', '10',
+    PROTO_FLAG[proto], '--connect-to', `${host}:443:${PREFIX}-haproxy:443`,
+  ];
+  for (const header of [...BROWSER_HEADERS, ...(options.headers ?? [])]) args.push('-H', header);
+  if (options.method) args.push('-X', options.method);
+  if (options.body !== undefined) args.push('-H', `content-type: ${options.type ?? 'application/json'}`, '--data-binary', options.body);
+  if (options.target) args.push('--request-target', options.target);
+  args.push(`https://${host}${path}`);
+  const [status, version] = quiet(args).stdout.trim().split(' ');
+  return { status: Number(status) || 0, version: version ?? '' };
+}
+
+/** Was im Betrieb täglich vorkommt und nie abgelehnt werden darf. */
+const NORMAL: readonly { label: string; path: string; options?: CurlOptions; only?: Proto }[] = [
+  { label: 'GET /', path: '/' },
+  { label: 'Query mit Umlauten und Leerzeichen', path: '/suche?q=%C3%A4rger&seite=2&filter=a%20b' },
+  { label: 'Pfad mit Umlaut', path: '/dateien/%C3%9Cbersicht.pdf' },
+  { label: 'Cookies', path: '/konto', options: { headers: ['cookie: sitzung=abc123; thema=hell'] } },
+  { label: 'POST mit JSON', path: '/api/eintrag', options: { method: 'POST', body: '{"name":"Test","werte":[1,2,3]}' } },
+  {
+    label: 'POST mit Formular',
+    path: '/anmelden',
+    options: { method: 'POST', body: 'benutzer=anna&passwort=Sommer2026', type: 'application/x-www-form-urlencoded' },
+  },
+  { label: 'PUT', path: '/api/eintrag/7', options: { method: 'PUT', body: '{"name":"Neu"}' } },
+  { label: 'PATCH', path: '/api/eintrag/7', options: { method: 'PATCH', body: '{"name":"Neu"}' } },
+  { label: 'DELETE', path: '/api/eintrag/7', options: { method: 'DELETE' } },
+  { label: 'OPTIONS', path: '/api/eintrag', options: { method: 'OPTIONS', headers: ['origin: https://app.example.org'] } },
+  { label: 'volle Adresse in der Anfragezeile', path: '/', options: { target: 'https://shop.example.org/voll?x=1' }, only: '1.1' },
+  {
+    label: 'WebSocket',
+    path: '/socket',
+    options: {
+      headers: ['connection: Upgrade', 'upgrade: websocket', 'sec-websocket-version: 13', 'sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ=='],
+    },
+    only: '1.1',
+  },
+];
+
+const ENV_PATH = '/.env';
+const XSS_PATH = '/suche?q=%3Cscript%3Ealert(document.cookie)%3C%2Fscript%3E';
+
+/** Die Fehlerseiten von HAPM antworten mit `HTTP/1.0`, curl meldet dann „1“. */
+function sameProto(proto: Proto, version: string): boolean {
+  return version === proto || (proto === '1.1' && version === '1');
+}
+
+function clientIp(): string {
+  return docker(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', `${PREFIX}-client`]).trim();
+}
+
+function latestAlertId(): number {
+  return Math.max(0, ...parseAlerts(JSON.parse(cscli(['alerts', 'list', '-o', 'json', '--limit', '0']))).map((a) => a.id));
+}
+
+/**
+ * Normaler Verkehr und Angriffe über alle drei Protokolle, an einem Ziel mit
+ * CrowdSec. Normaler Verkehr muss durchgehen und darf weder einen Alarm noch
+ * eine Sperre hinterlassen; ein Angriff muss über jedes Protokoll an der WAF
+ * scheitern, sonst prüft sie dort nicht.
+ */
+async function protocolChecks(crs: CrsMode): Promise<void> {
+  const ip = clientIp();
+  // CrowdSec meldet Alarme mit kurzer Verzögerung: was vorher kam, soll vorher landen.
+  await sleep(3000);
+  const before = latestAlertId();
+  for (const proto of PROTOS) {
+    const failed: string[] = [];
+    let count = 0;
+    for (const request of NORMAL) {
+      if (request.only && request.only !== proto) continue;
+      count++;
+      const res = curl(proto, 'shop.example.org', request.path, request.options);
+      if (res.status !== 200 || res.version !== proto) failed.push(`${request.label}: ${res.status} über HTTP/${res.version || '?'}`);
+    }
+    check(`HTTP/${proto}: normaler Verkehr geht durch (${count} Anfragen)`, failed.length === 0, failed.join(' | '));
+  }
+  await sleep(3000);
+  const alerts = parseAlerts(JSON.parse(cscli(['alerts', 'list', '-o', 'json', '--limit', '0']))).filter(
+    (a) => a.id > before && a.source === ip && !a.paths.every((path) => path.endsWith(ENV_PATH) || path.endsWith(XSS_PATH))
+  );
+  check(
+    'Normaler Verkehr hinterlässt keinen Alarm',
+    alerts.length === 0,
+    alerts.map((a) => `${a.scenario} ${a.method ?? ''} ${a.paths.join(',')}`).join(' | ')
+  );
+  const bans = parseDecisions(JSON.parse(cscli(['decisions', 'list', '-o', 'json']) || '[]'), Date.now()).filter((d) => d.value === ip);
+  check('Normaler Verkehr führt zu keiner Sperre', bans.length === 0, bans.map((d) => d.reason).join(' | '));
+
+  for (const proto of PROTOS) {
+    const env = curl(proto, 'shop.example.org', ENV_PATH);
+    check(`HTTP/${proto}: GET /.env lehnt die WAF ab`, env.status === 403 && sameProto(proto, env.version), `${env.status} über HTTP/${env.version}`);
+    if (crs === 'block') {
+      const xss = curl(proto, 'shop.example.org', XSS_PATH);
+      check(`HTTP/${proto}: Skript in der Query lehnt OWASP ab`, xss.status === 403 && sameProto(proto, xss.version), `${xss.status} über HTTP/${xss.version}`);
+    }
+  }
+}
+
 async function waitFor(label: string, test: () => boolean | Promise<boolean>, ms = 120_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -168,7 +320,7 @@ async function waitFor(label: string, test: () => boolean | Promise<boolean>, ms
 }
 
 function cleanup(): void {
-  for (const name of ['haproxy', 'bouncer', 'crowdsec', 'ziel']) quiet(['rm', '-f', '-v', `${PREFIX}-${name}`]);
+  for (const name of ['haproxy', 'bouncer', 'crowdsec', 'ziel', 'client']) quiet(['rm', '-f', '-v', `${PREFIX}-${name}`]);
   quiet(['network', 'rm', NETWORK]);
 }
 
@@ -185,6 +337,11 @@ function startHaproxy(dir: string, global: boolean): void {
 async function main(): Promise<void> {
   docker(['version', '--format', '{{.Server.Version}}']);
   cleanup();
+  console.log('Abbilder holen');
+  for (const image of [CROWDSEC_IMAGE, BOUNCER_IMAGE, 'haproxy:lts', CLIENT_IMAGE]) {
+    const pulled = quiet(['pull', '-q', image]);
+    check(image, pulled.status === 0, pulled.status === 0 ? '' : pulled.stderr.trim());
+  }
   const dir = stage();
   console.log(`Arbeitsordner ${dir}`);
 
@@ -220,17 +377,24 @@ async function main(): Promise<void> {
       '-v', '/var/lib/crowdsec/data', '-v', '/etc/crowdsec',
       '-v', `${join(dir, 'cs/acquis/hapm.yaml')}:/etc/crowdsec/acquis.d/hapm.yaml:ro`,
       '-v', `${join(dir, 'cs/parser/hapm-backend.yaml')}:/etc/crowdsec/parsers/s02-enrich/hapm-backend.yaml:ro`,
+      '-v', `${join(dir, 'cs/crs')}:/var/lib/crowdsec/data/crs-plugins/hapm:ro`,
       '-v', `${join(dir, 'cs/secrets')}:/run/secrets:ro`,
       '-v', `${join(dir, 'log')}:/var/log/haproxy:ro`,
-      'crowdsecurity/crowdsec:latest',
+      CROWDSEC_IMAGE,
     ]);
     docker([
       'run', '-d', '--name', `${PREFIX}-bouncer`, '--network', NETWORK, '--restart', 'unless-stopped',
-      '-v', `${join(dir, 'cs/bouncer')}:/etc/crowdsec/bouncers:ro`, 'crowdsecurity/spoa-bouncer:latest',
+      '-v', `${join(dir, 'cs/bouncer')}:/etc/crowdsec/bouncers:ro`, BOUNCER_IMAGE,
     ]);
+    // Während CrowdSec seine Regeln holt: curl mit HTTP/3 im Client.
+    docker(['run', '-d', '--name', `${PREFIX}-client`, '--network', NETWORK, CLIENT_IMAGE, 'sleep', 'infinity']);
+    const installed = quiet(['exec', `${PREFIX}-client`, 'sh', '-c', 'apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates']);
+    const features = quiet(['exec', `${PREFIX}-client`, 'curl', '-V']).stdout;
+    check('curl mit HTTP/2 und HTTP/3', installed.status === 0 && /\bHTTP2\b/.test(features) && /\bHTTP3\b/.test(features), features.split('\n')[0] ?? installed.stderr.trim());
     if (!(await waitFor('CrowdSec bereit', () => quiet(['exec', `${PREFIX}-crowdsec`, 'cscli', 'lapi', 'status']).status === 0, 240_000))) return;
     if (!(await waitFor('Bouncer bereit', () => quiet(['logs', `${PREFIX}-bouncer`]).stderr.includes('Serving TCP') || quiet(['logs', `${PREFIX}-bouncer`]).stdout.includes('Serving TCP')))) return;
     check('Bouncer angemeldet', cscli(['bouncers', 'list', '-o', 'json']).includes('"hapm"'));
+    console.log(`  CrowdSec ${cscli(['version']).match(/version:\s*(\S+)/)?.[1] ?? '?'} (${CROWDSEC_IMAGE}), Bouncer ${BOUNCER_IMAGE} ${docker(['image', 'inspect', '-f', '{{.Created}}', BOUNCER_IMAGE]).trim()}`);
 
     console.log('Je Ziel (global aus)');
     startHaproxy(dir, false);
@@ -260,6 +424,9 @@ async function main(): Promise<void> {
     check('blog: GET /.env lehnt die WAF ab', blogGlobal.status === 403, `${blogGlobal.status}`);
     const shopGlobal = await get('/', 'shop.example.org');
     check('shop: GET / geht durch (nicht doppelt gefragt)', shopGlobal.status === 200, `${shopGlobal.status}`);
+
+    console.log('Protokolle (OWASP aus)');
+    await protocolChecks('off');
 
     console.log('Sperren und Freigaben');
     cscli(['decisions', 'add', '--ip', client, '--duration', '5m', '--reason', 'verify']);
@@ -294,6 +461,20 @@ async function main(): Promise<void> {
     const logAlert = parseAlerts(JSON.parse(cscli(['alerts', 'list', '-o', 'json']))).find((a) => a.source === '198.51.100.77');
     check('Szenario trägt das Backend', logAlert?.targetBackend === 'shop', JSON.stringify(logAlert?.targetBackend));
     check('Szenario sperrt die Adresse', (logAlert?.decisions ?? 0) > 0);
+
+    // Wie der Schalter in der Oberfläche: erst die Sammlung, dann die Quellen,
+    // sonst hängt CrowdSec an einer AppSec-Konfiguration, die es nicht gibt.
+    console.log('Protokolle (OWASP an)');
+    cscli(['collections', 'install', CRS_COLLECTION]);
+    writeFileSync(join(dir, 'cs/acquis/hapm.yaml'), acquis('block'));
+    docker(['restart', `${PREFIX}-crowdsec`]);
+    if (!(await waitFor('CrowdSec mit OWASP bereit', () => quiet(['exec', `${PREFIX}-crowdsec`, 'cscli', 'lapi', 'status']).status === 0, 240_000))) return;
+    const crsReady = await waitFor(
+      'OWASP-Regeln greifen',
+      () => curl('1.1', 'shop.example.org', XSS_PATH).status === 403,
+      120_000
+    );
+    if (crsReady) await protocolChecks('block');
 
     console.log('Ohne Bouncer');
     docker(['rm', '-f', `${PREFIX}-bouncer`]);

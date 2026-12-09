@@ -352,7 +352,8 @@ Dezember 2026 stand dort HAProxys `url`, und das ist bei HTTP/2 und HTTP/3 die
 volle Form (`https://host/pfad`). CrowdSec 1.8.2 nahm sie hin, 1.8.3 lehnt sie
 ab (`protocol error malformed_uri (unexpected scheme "https")`): nach dem
 selbsttätigen Update am 9. Dezember 2026 bekam jede Anfrage über HTTP/2 und 3
-ein 403, nur HTTP/1.1 ging durch. Die vielen 403 ließen danach die
+ein 403, nur HTTP/1.1 ging durch (außer bei Clients, die auch dort die volle
+Adresse in die Anfragezeile schreiben). Die vielen 403 ließen danach die
 Log-Szenarien (`http-probing`) echte Benutzer sperren. `pathq` ist immer Pfad
 mit Query, wie bei HTTP/1.1 (geprüft gegen 1.8.2 und 1.8.3: volle Form 200 und
 403, Pfad beide 200).
@@ -627,11 +628,28 @@ Docker, mit Konfigurationen, die über dieselben Funktionen entstehen wie im
 Betrieb. Geprüft wird, was nur die echten Programme zeigen: `haproxy -c` nimmt
 die Zeilen in 2.4, 2.8, 3.0 und `lts` an; die WAF lehnt `/.env` mit 403 ab, nur
 bei Zielen mit CrowdSec, global bei allen, und das Ereignis nennt die Domain;
+normaler Verkehr (Query mit Umlauten, JSON, Formulare, PUT, PATCH, DELETE,
+OPTIONS, Cookies, bei HTTP/1.1 auch die volle Adresse und WebSocket) geht über
+HTTP/1.1, HTTP/2 und HTTP/3 durch, ohne Alarm und ohne Sperre, und ein Angriff
+scheitert über jedes der drei, einmal ohne und einmal mit den OWASP-Regeln;
 eine Sperre von Hand trifft die Adresse, eine Freigabe hebt sie auf; ein
 Szenario aus dem Log trägt `target_backend`; ohne Bouncer gehen Anfragen durch.
-Braucht Docker und Netz (CrowdSec holt beim ersten Start seine Regeln). Wer
-`CROWDSEC_LINES`, die SPOE-Datei oder die Dateien für CrowdSec ändert, lässt es
-laufen.
+Braucht Docker und Netz (CrowdSec holt beim ersten Start seine Regeln).
+
+**Jedes Protokoll einzeln**, weil HAProxy je Protokoll anderes an den Bouncer
+gibt (siehe `url=pathq` oben). Die Anfragen schickt curl aus `debian:trixie-slim`,
+dem einzigen gängigen Abbild, dessen curl HTTP/3 kann (das von curl und das aus
+Alpine können es nicht). Jede Anfrage prüft auch, dass wirklich das verlangte
+Protokoll ausgehandelt wurde, sonst wiche curl still auf HTTP/1.1 aus.
+
+**Die Abbilder holt das Skript vorher**, geprüft wird also, was das nächste
+selbsttätige Update einspielen würde, und die Ausgabe nennt die Fassung von
+CrowdSec. Eine bestimmte Fassung prüfen:
+`HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.2 pnpm crowdsec:verify`,
+für den Bouncer `HAPM_VERIFY_BOUNCER_IMAGE`.
+
+Wer `CROWDSEC_LINES`, die SPOE-Datei oder die Dateien für CrowdSec ändert, lässt
+es laufen, ebenso wenn CrowdSec oder der Bouncer eine neue Fassung bringen.
 
 ## Grenzen
 
