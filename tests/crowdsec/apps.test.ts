@@ -48,6 +48,7 @@ describe('eigene Ausnahmen je Anwendung', () => {
     ['matrix', 'GET', '200', '/_matrix/client/v1/media/thumbnail/x.org/AbC?width=96'],
     ['matrix', 'GET', '404', '/.well-known/matrix/client'],
     ['immich', 'GET', '200', '/api/assets/0b6f0c3e-1111-2222-3333-444455556666/thumbnail?size=thumbnail'],
+    ['immich', 'GET', '400', '/api/assets/063fb9a0-19c4-4c39-892f-31c045f17a97/thumbnail?size=thumbnail&edited=true&c=nQgGDAKJ0mnXm6%2BaKHhXv9n3yg%3D%3D'],
     ['seafile', 'GET', '200', '/seafhttp/repo/0b6f0c3e-1111-2222-3333-444455556666/block/abcdef0123'],
     ['onlyoffice', 'GET', '200', '/7.5.1-0123456789abcdef0123/fonts/023'],
     ['onlyoffice', 'GET', '101', '/onlyoffice/7.5.1-0123456789abcdef0123/doc/abc/c/?EIO=4'],

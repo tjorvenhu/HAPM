@@ -273,7 +273,10 @@ export const APP_RULES: readonly AppRules[] = [
     local: [
       {
         verbs: GET,
-        statuses: ['200', '304', '404'],
+        // 400: die App bricht beim Scrollen Abrufe ab, und Immich antwortet auf
+        // manche Vorschauen mit 400 (Dezember 2026: 80 in drei Sekunden, gesperrt
+        // über http-probing).
+        statuses: ['200', '304', '400', '404'],
         path: String.raw`^/api/assets/[0-9a-fA-F-]+/thumbnail(\?.*)?$`,
         source: 'https://gist.github.com/MikMik1011/536656958903f90bc3a771ea7f393538',
       },
