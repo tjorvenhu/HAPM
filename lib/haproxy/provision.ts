@@ -1483,8 +1483,10 @@ async function issueAndDeploy(
       '--server',
       acmeServer,
       ...challengeArgs(plan, ACME_PORT),
+      // acme.sh nimmt ec-256 seit 3.1.8 nur noch mit --force an, Let's Encrypt
+      // empfiehlt ec-384. Bestehende ec-256 stellt acme.sh beim Erneuern selbst um.
       '--keylength',
-      'ec-256',
+      'ec-384',
       ...domains.flatMap((domain) => ['-d', domain]),
     ]),
     ACME_MS,
@@ -1519,7 +1521,7 @@ async function issueAndDeploy(
   return deployCertificate(ssh, mainDomain, true, steps);
 }
 
-/** Ob acme.sh das Zertifikat unter `<domain>_ecc` führt. Ohne Angabe: wie HAPM beantragt, `ec-256`. */
+/** Ob acme.sh das Zertifikat unter `<domain>_ecc` führt. Ohne Angabe: wie HAPM beantragt, `ec-384`. */
 function isEccKey(keyLength: string | null): boolean {
   return keyLength === null || keyLength.toLowerCase().startsWith('ec');
 }
