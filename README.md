@@ -567,10 +567,20 @@ etwa für WordPress.
 
 ### Bestehende Installationen mit CrowdSec
 
-Bis CrowdSec experimentell wurde, gehörte es ohne Angabe zum Stack. Läuft es
-auf einem Server, behält `install.sh` es beim nächsten Lauf und schreibt
-`COMPOSE_PROFILES=crowdsec` in `.env`. Ein Update nur über die Oberfläche
-ändert an `docker-compose.yml` nichts, dort bleibt alles, wie es war.
+Bis CrowdSec experimentell wurde, gehörte es ohne Angabe zum Stack. Eine
+solche Installation schaltet es nach dem Update ab:
+
+- **Update über die Oberfläche** (Seite „Updates“): HAPM nimmt CrowdSec einmal
+  aus allen Zielen und hält beide Container an, wie „CrowdSec abschalten“. Im
+  Protokoll steht das unter „CrowdSec: aus“. Wer es behalten will, schaltet es
+  danach unter System, Allgemein, Reiter „CrowdSec“ wieder ein. Dann bleibt es
+  an.
+- **Update mit `install.sh`:** das Skript entfernt beide Container, HAPM nimmt
+  CrowdSec danach selbst aus `haproxy.cfg`. Behalten:
+  `sh /opt/hapm/install.sh --crowdsec`.
+
+Sperren, Freigaben und Regeln bleiben in beiden Fällen in `data/crowdsec/`
+liegen und gelten wieder, sobald CrowdSec läuft.
 
 **In der Oberfläche abschalten:** „CrowdSec abschalten“ oben auf der Seite
 CrowdSec nimmt es aus jedem Ziel, hält beide Container an und blendet CrowdSec

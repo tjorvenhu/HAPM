@@ -108,8 +108,8 @@ belegt. Veröffentlicht wird nur der Port des Bouncers, und der nur auf
 Hosts, von außen niemand. CrowdSec ist experimentell und nur auf Wunsch dabei:
 beide Dienste tragen `profiles: [crowdsec]`, eingeschaltet mit
 `COMPOSE_PROFILES=crowdsec` in `.env` (`install.sh --crowdsec`). Ohne sieht
-Compose sie nicht, holt keine Abbilder und legt keine Container an. Wie
-bestehende Installationen mit CrowdSec es behalten, steht in
+Compose sie nicht, holt keine Abbilder und legt keine Container an.
+Bestehende Installationen schalten CrowdSec nach dem Update ab, wie, steht in
 [`crowdsec.md`](crowdsec.md).
 
 **Was HAPM zu CrowdSec wissen muss**, alles mit Vorgabe:

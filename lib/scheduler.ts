@@ -42,7 +42,7 @@ import { reconcileRestore } from './backup/restore';
 import { notify } from './notifications';
 import { keepCrowdsecStopped, reconcileCrowdsec } from './crowdsec/setup';
 import { crowdsecDisabled, crowdsecInStack } from './crowdsec/paths';
-import { dropOrphanedCrowdsec, queueAppSync } from './crowdsec/actions';
+import { dropOrphanedCrowdsec, queueAppSync, retireLegacyCrowdsec } from './crowdsec/actions';
 import { ruleRunActive } from './crowdsec/rule-jobs';
 import { timeReached } from './schedule-time';
 import { AUDIT_RETENTION_DEFAULT, getAuditSettings } from './audit-log/settings';
@@ -64,6 +64,14 @@ async function tickCrowdsec(): Promise<void> {
   const dropped = await dropOrphanedCrowdsec(systemActor()).catch((err) => `CrowdSec ließ sich nicht aus haproxy.cfg nehmen: ${err instanceof Error ? err.message : String(err)}`);
   if (dropped) log(dropped);
   if (!crowdsecInStack()) return;
+  // Eine Installation von vor dem Profil `crowdsec`: einmal abschalten.
+  const retired = await retireLegacyCrowdsec(systemActor()).catch(
+    (err) => `CrowdSec ließ sich nicht abschalten: ${err instanceof Error ? err.message : String(err)}`
+  );
+  if (retired) {
+    log(retired);
+    return;
+  }
   if (crowdsecDisabled()) {
     for (const name of await keepCrowdsecStopped()) log(`CrowdSec ist abgeschaltet, ${name} angehalten`);
     return;

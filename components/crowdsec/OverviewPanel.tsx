@@ -456,7 +456,7 @@ function DisabledState({ onChanged }: { onChanged: () => void }) {
       <h3>{t('CrowdSec ist abgeschaltet')}</h3>
       <p>
         {t(
-          'Kein Ziel wird geprüft, und beide Container stehen. Sperren, Freigaben und Regeln sind gespeichert und gelten wieder, sobald CrowdSec läuft.'
+          'CrowdSec ist experimentell und kann echte Benutzer fälschlich sperren. Kein Ziel wird geprüft, und beide Container stehen. Sperren, Freigaben und Regeln sind gespeichert und gelten wieder, sobald CrowdSec läuft.'
         )}
       </p>
       <button className="btn btn-primary" onClick={() => power.ask(true)} disabled={power.busy}>

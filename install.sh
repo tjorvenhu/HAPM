@@ -123,7 +123,8 @@ Installieren:
   --image ABBILD     ein anderes Abbild von HAPM
   --crowdsec         CrowdSec (WAF, experimentell) mitinstallieren. Es prüft
                      nichts, bis es in der Oberfläche eingeschaltet wird. Ohne
-                     die Angabe bleibt es, wie es war: neu installiert ohne.
+                     die Angabe kein CrowdSec, auch eine bestehende
+                     Installation verliert es beim nächsten Lauf.
   --no-crowdsec      CrowdSec wieder entfernen
   --force            auch starten, wenn Port 80 oder 443 schon belegt ist
   --yes              nichts nachfragen, die Vorgaben nehmen
@@ -793,12 +794,12 @@ if grep -q '^HAPM_CROWDSEC_OFF=' .env; then
   fi
   sed -i '/^HAPM_CROWDSEC_OFF=/d' .env
 fi
-# Eine Installation von davor (ohne Zeile COMPOSE_PROFILES), auf der CrowdSec
-# läuft, behält es: sonst fragte HAProxy bei Zielen mit CrowdSec einen
-# Bouncer, den es nicht mehr gibt.
+# Eine Installation von davor (ohne Zeile COMPOSE_PROFILES) hatte CrowdSec ohne
+# Wahl. Ohne Angabe verliert sie es: die Container gehen weg, HAPM nimmt es nach
+# dem Start aus haproxy.cfg (dropOrphanedCrowdsec). Daten bleiben liegen.
 if [ -z "$CROWDSEC" ] && ! grep -q '^COMPOSE_PROFILES=' .env && docker inspect hapm-crowdsec >/dev/null 2>&1; then
-  CROWDSEC=1
-  note "CrowdSec lief schon und bleibt dabei."
+  warn "CrowdSec ist jetzt experimentell und gehört nicht mehr zur Grundinstallation. Es wird entfernt."
+  note "Sperren, Freigaben und Regeln bleiben in $STORAGE/crowdsec."
 fi
 PROFILES="$(env_value COMPOSE_PROFILES .env | tr ',' ' ')"
 KEPT=""
@@ -810,8 +811,8 @@ case "$CROWDSEC" in
   0) PROFILES="$KEPT" ;;
   *) PROFILES="$(env_value COMPOSE_PROFILES .env)" ;;
 esac
-# Auch leer: die Zeile zeigt, dass .env schon so geführt wird. Dann gilt die
-# Übernahme oben nicht mehr, auch wenn ein alter Container noch steht.
+# Auch leer: die Zeile zeigt, dass .env schon so geführt wird. Dann kommt der
+# Hinweis oben nur einmal, auch wenn ein alter Container noch steht.
 sed -i '/^COMPOSE_PROFILES=/d' .env
 printf 'COMPOSE_PROFILES=%s\n' "$PROFILES" >>.env
 case ",$PROFILES," in

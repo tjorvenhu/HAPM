@@ -565,10 +565,19 @@ or allow addresses by hand and add rule sets, for example for WordPress.
 
 ### Existing installations with CrowdSec
 
-Until CrowdSec became experimental, it was part of the stack by default. If it
-runs on a server, `install.sh` keeps it on its next run and writes
-`COMPOSE_PROFILES=crowdsec` to `.env`. An update through the web interface
-alone does not touch `docker-compose.yml`, everything stays as it was.
+Until CrowdSec became experimental, it was part of the stack by default. Such
+an installation switches it off after the update:
+
+- **Update through the web interface** (Updates page): HAPM removes CrowdSec
+  from all targets once and stops both containers, like "Switch off CrowdSec".
+  The audit log shows "CrowdSec: aus". To keep it, switch it on again under
+  System, General, tab "CrowdSec". It then stays on.
+- **Update with `install.sh`:** the script removes both containers, and HAPM
+  then takes CrowdSec out of `haproxy.cfg` by itself. To keep it:
+  `sh /opt/hapm/install.sh --crowdsec`.
+
+In both cases, bans, allowlist and rules stay in `data/crowdsec/` and apply
+again as soon as CrowdSec runs.
 
 **Switch it off in the web interface:** "Switch off CrowdSec" at the top of
 the CrowdSec page removes it from every target, stops both containers and hides

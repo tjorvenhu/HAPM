@@ -42,6 +42,9 @@ import {
   crowdsecInstalled,
   crowdsecPresent,
   crowdsecSwitchingOff,
+  legacyCompose,
+  legacyCrowdsecRetired,
+  markLegacyCrowdsecRetired,
   setCrowdsecSwitchingOff,
   BOUNCER_NAME,
 } from './paths';
@@ -1059,6 +1062,8 @@ export async function setCrowdsecEnabled(body: unknown, actor: CrowdsecActor) {
       throw new ApiError(msg('CrowdSec hält gerade noch an. Bitte in einer Minute noch einmal einschalten.'), 409);
     }
     setDisabledMarker(false);
+    // Ausdrücklich wieder eingeschaltet: `retireLegacyCrowdsec` schaltet nicht noch einmal ab.
+    if (legacyCompose()) markLegacyCrowdsecRetired();
     writeCrowdsecFiles();
     const failed: string[] = [];
     for (const name of [crowdsecContainerName(), bouncerContainerName()]) {
@@ -1105,6 +1110,42 @@ export async function setCrowdsecEnabled(body: unknown, actor: CrowdsecActor) {
   forgetCrowdsecSummary();
   await audit(actor, 'crowdsec_switched', 'crowdsec', 'CrowdSec: aus');
   return { enabled: false, runId: null, pending: false };
+}
+
+const retireAttempt = globalThis as unknown as { __hapmCrowdsecRetireAt?: number };
+
+/**
+ * CrowdSec ist seit Dezember 2026 experimentell und nur auf Wunsch dabei
+ * (Compose-Profil `crowdsec`). Eine Installation von davor hatte es ohne Wahl:
+ * nach dem Update schaltet sie es einmal ab, wie der Schalter in der
+ * Oberfläche (aus jedem Ziel nehmen, Container anhalten, ausblenden). Wer es
+ * danach unter System wieder einschaltet, behält es (`RETIRED_FILE`).
+ *
+ * Nur mit einer `docker-compose.yml` von davor: die neue Datei reicht die
+ * Profile durch, und dort hat jemand CrowdSec ausdrücklich gewählt. Mit der
+ * neuen Datei ohne Profil gibt es die Container nicht mehr, und
+ * `dropOrphanedCrowdsec` nimmt es aus `haproxy.cfg`.
+ *
+ * Ein Folgeknoten ändert `haproxy.cfg` nicht: steht CrowdSec dort noch, wartet
+ * er, bis der Hauptknoten es herausgenommen und übertragen hat.
+ */
+export async function retireLegacyCrowdsec(actor: CrowdsecActor): Promise<string | null> {
+  if (!legacyCompose() || !crowdsecPresent() || legacyCrowdsecRetired()) return null;
+  if (crowdsecDisabled()) {
+    markLegacyCrowdsecRetired();
+    return null;
+  }
+  if (crowdsecSwitchingOff() || ((await isReplica()) && configState() === 'in-use')) return null;
+  // Scheitert das Abschalten (etwa haproxy.cfg nicht lesbar), nicht jede Minute neu.
+  const last = retireAttempt.__hapmCrowdsecRetireAt ?? 0;
+  if (Date.now() - last < 30 * 60_000) return null;
+  retireAttempt.__hapmCrowdsecRetireAt = Date.now();
+  // Die Marke setzt erst der nächste Abgleich, wenn CrowdSec wirklich aus ist:
+  // scheitert der Lauf, der es aus haproxy.cfg nimmt, versucht er es wieder.
+  const result = await setCrowdsecEnabled({ enabled: false }, actor);
+  return result.runId
+    ? `CrowdSec ist jetzt experimentell und wird abgeschaltet (Lauf ${result.runId}).`
+    : 'CrowdSec ist jetzt experimentell und wurde abgeschaltet.';
 }
 
 const orphanAttempt = globalThis as unknown as { __hapmCrowdsecOrphanAt?: number };

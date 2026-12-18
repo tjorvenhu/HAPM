@@ -182,8 +182,8 @@ export const crowdsec: Readonly<Record<string, string>> = {
     'When switched off, HAPM removes CrowdSec from every target, stops both containers and hides CrowdSec in the interface. Bans, allowlist and rules stay stored. When switched on, the containers run again; choose which targets are checked afterwards under Reverse proxy, CrowdSec.',
   'WAF und Sperren für die Ziele hinter HAProxy.': 'WAF and bans for the targets behind HAProxy.',
   'CrowdSec verwenden': 'Use CrowdSec',
-  'Kein Ziel wird geprüft, und beide Container stehen. Sperren, Freigaben und Regeln sind gespeichert und gelten wieder, sobald CrowdSec läuft.':
-    'No target is checked, and both containers are stopped. Bans, allowlist and rules are stored and apply again as soon as CrowdSec runs.',
+  'CrowdSec ist experimentell und kann echte Benutzer fälschlich sperren. Kein Ziel wird geprüft, und beide Container stehen. Sperren, Freigaben und Regeln sind gespeichert und gelten wieder, sobald CrowdSec läuft.':
+    'CrowdSec is experimental and can ban real users by mistake. No target is checked, and both containers are stopped. Bans, allowlist and rules are stored and apply again as soon as CrowdSec runs.',
   'Erwartet wird enabled: true oder false.': 'Expected enabled: true or false.',
   'CrowdSec ist auf dieser Installation nicht vorhanden.': 'CrowdSec is not present on this installation.',
   'HAProxy ließ sich nicht umstellen, CrowdSec bleibt an. Was gescheitert ist, steht unter Logs, Vorgänge.':

@@ -47,18 +47,29 @@ crowdsec up -d` reicht deshalb nicht: die Container liefen, HAPM sähe sie nicht
 **Bestehende Installationen.** Bis Dezember 2026 war es umgekehrt: beide
 Dienste trugen `profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]`, ohne
 Variable also ein leeres Profil, das immer dabei ist, und abgewählt hieß
-`HAPM_CROWDSEC_OFF=1`. Zwei Wege, auf denen nichts kaputtgeht:
+`HAPM_CROWDSEC_OFF=1`. Eine solche Installation verliert CrowdSec nach dem
+Update, auf zwei Wegen:
 
-- Ein Update nur des Abbilds (Seite „Updates“) ändert `docker-compose.yml`
-  nicht. Die alte Datei reicht `HAPM_COMPOSE_PROFILES` nicht durch; fehlt die
-  Variable ganz, gilt in `crowdsecInStack()` die alte Regel (dabei, außer
-  `HAPM_CROWDSEC_OFF` ist gesetzt).
-- `install.sh` holt die neue Datei. Steht in `.env` noch keine Zeile
-  `COMPOSE_PROFILES` und läuft `hapm-crowdsec`, schreibt es
-  `COMPOSE_PROFILES=crowdsec`: sonst fragte HAProxy bei Zielen mit CrowdSec
-  einen Bouncer, den es nicht mehr gibt. `HAPM_CROWDSEC_OFF=1` wird zu „nicht
-  dabei“ und verschwindet aus `.env`. Danach steht `COMPOSE_PROFILES=` immer in
-  `.env`, auch leer: an ihr erkennt das Skript, dass die Übernahme schon war.
+- **Update nur des Abbilds** (Seite „Updates“): `docker-compose.yml` bleibt die
+  alte und reicht `HAPM_COMPOSE_PROFILES` nicht durch (`legacyCompose()`). Für
+  `crowdsecInStack()` gilt dann die alte Regel, die Container sind da. Der
+  Abgleich im Scheduler schaltet CrowdSec einmal ab (`retireLegacyCrowdsec`),
+  mit demselben Weg wie der Schalter „CrowdSec abschalten“: Lauf, der es aus
+  `haproxy.cfg` nimmt, Marke `hapm-disabled`, Container anhalten, Protokoll
+  „CrowdSec: aus“. Sieht der nächste Abgleich es aus, setzt er die Marke
+  `hapm-experimental` im Ordner von CrowdSec; wer es wieder einschaltet,
+  setzt sie ebenfalls und behält es. Ein Folgeknoten wartet, bis der
+  Hauptknoten CrowdSec aus `haproxy.cfg` genommen und übertragen hat.
+- **`install.sh`** holt die neue Datei. Ohne `--crowdsec` und ohne Zeile
+  `COMPOSE_PROFILES` in `.env` ist CrowdSec nicht dabei: das Skript warnt und
+  entfernt beide Container. HAPM startet ohne das Profil, und
+  `dropOrphanedCrowdsec` nimmt CrowdSec im ersten Abgleich aus `haproxy.cfg`
+  (bis dahin antwortet der fehlende Bouncer sofort mit einer Ablehnung der
+  Verbindung, HAProxy lässt die Anfragen durch). `HAPM_CROWDSEC_OFF=1`
+  verschwindet aus `.env`. Danach steht `COMPOSE_PROFILES=` immer in `.env`,
+  auch leer: der Hinweis kommt nur einmal.
+
+Sperren, Freigaben und Regeln bleiben in beiden Fällen im Ordner von CrowdSec.
 
 Zuerst stand dort `scale: ${HAPM_CROWDSEC:-1}`. Mit `0` legte Compose zwar
 keine Container an, holte die Abbilder aber bei `pull` und `up` trotzdem, und

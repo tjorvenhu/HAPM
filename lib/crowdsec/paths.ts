@@ -10,7 +10,7 @@
  * Nur Server: `crowdsecInstalled` sieht im Dateisystem nach.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export function crowdsecContainerName(): string {
@@ -29,12 +29,12 @@ export const CROWDSEC_PROFILE = 'crowdsec';
  * `HAPM_COMPOSE_PROFILES` durch, auch leer. Fehlt die Variable ganz, läuft HAPM
  * mit einer `docker-compose.yml` von davor: dort gehörte CrowdSec dazu, außer
  * `HAPM_CROWDSEC_OFF` war gesetzt. Ein Update nur des Abbilds ändert an der
- * Datei nichts, ein Server mit CrowdSec behält es also.
+ * Datei nichts: die Container sind dann noch da, und `retireLegacyCrowdsec`
+ * schaltet CrowdSec einmal ab.
  */
 export function crowdsecInStack(): boolean {
-  const profiles = process.env.HAPM_COMPOSE_PROFILES;
-  if (profiles === undefined) return !process.env.HAPM_CROWDSEC_OFF;
-  return profiles
+  if (legacyCompose()) return !process.env.HAPM_CROWDSEC_OFF;
+  return (process.env.HAPM_COMPOSE_PROFILES ?? '')
     .split(',')
     .map((name) => name.trim())
     .includes(CROWDSEC_PROFILE);
@@ -67,6 +67,25 @@ export function crowdsecDisabled(): boolean {
 }
 
 export const DISABLED_FILE = 'hapm-disabled';
+
+/** Ob HAPM mit einer `docker-compose.yml` von vor dem Profil `crowdsec` läuft. */
+export function legacyCompose(): boolean {
+  return process.env.HAPM_COMPOSE_PROFILES === undefined;
+}
+
+/**
+ * Die Marke, dass eine Installation von davor CrowdSec einmal abgeschaltet hat
+ * (`retireLegacyCrowdsec`). Wer es danach wieder einschaltet, behält es.
+ */
+export const RETIRED_FILE = 'hapm-experimental';
+
+export function legacyCrowdsecRetired(): boolean {
+  return existsSync(path.join(crowdsecDir(), RETIRED_FILE));
+}
+
+export function markLegacyCrowdsecRetired(): void {
+  writeFileSync(path.join(crowdsecDir(), RETIRED_FILE), `${new Date().toISOString()}\n`);
+}
 
 const switching = globalThis as unknown as { __hapmCrowdsecSwitchingOff?: boolean };
 
