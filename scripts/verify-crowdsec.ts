@@ -126,7 +126,7 @@ function acquis(crs: CrsMode): string {
 
 function stage(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hapm-crowdsec-'));
-  for (const sub of ['etc/certs', 'etc/errors', 'etc/hapm-crowdsec', 'run', 'cs/acquis', 'cs/crs', 'cs/parser', 'cs/secrets', 'cs/bouncer', 'log']) {
+  for (const sub of ['etc/certs', 'etc/errors', 'etc/hapm-crowdsec', 'cs/acquis', 'cs/crs', 'cs/parser', 'cs/secrets', 'cs/bouncer', 'log']) {
     mkdirSync(join(dir, sub), { recursive: true });
   }
   // Ein Zertifikat für beide Namen, selbst signiert: strict-sni will eines.
@@ -327,12 +327,37 @@ function cleanup(): void {
   quiet(['network', 'rm', NETWORK]);
 }
 
+/** Wann der Bouncer zuletzt gestartet ist, wenn er läuft und nicht in der Pause vor einem Neustart hängt. */
+function bouncerStartedAt(): string | null {
+  const state = quiet(['inspect', '-f', '{{.State.Running}} {{.State.Restarting}} {{.State.StartedAt}}', `${PREFIX}-bouncer`]);
+  const [running, restarting, startedAt] = state.stdout.trim().split(' ');
+  return running === 'true' && restarting === 'false' ? (startedAt ?? null) : null;
+}
+
+/**
+ * Den Bouncer neu starten, sobald die lokale API steht, und warten, bis er
+ * läuft und läuft. Ohne API beendet er sich, und Docker startet ihn mit
+ * wachsender Pause neu; „Serving TCP“ schreibt er bei jedem Versuch, auch kurz
+ * vor dem Abbruch. HAProxy fände ihn in der Pause nicht (sein Name ist dann im
+ * Netz unbekannt) und startete nicht.
+ */
+async function bouncerReady(): Promise<boolean> {
+  quiet(['restart', `${PREFIX}-bouncer`]);
+  return waitFor('Bouncer bereit', async () => {
+    const before = bouncerStartedAt();
+    await sleep(5000);
+    return before !== null && bouncerStartedAt() === before;
+  });
+}
+
 function startHaproxy(dir: string, global: boolean): void {
   writeFileSync(join(dir, 'etc/haproxy.cfg'), config(global));
   quiet(['rm', '-f', `${PREFIX}-haproxy`]);
   docker([
     'run', '-d', '--name', `${PREFIX}-haproxy`, '--network', NETWORK, '-p', `127.0.0.1:${PORT}:443`, '--user', 'root',
-    '-v', `${join(dir, 'etc')}:/etc/haproxy:ro`, '-v', `${join(dir, 'run')}:/run/haproxy`,
+    // tmpfs statt eines Ordners vom Rechner: unter Colima (macOS) lässt sich im
+    // eingebundenen Ordner der Besitzer des Stats-Sockets nicht setzen.
+    '-v', `${join(dir, 'etc')}:/etc/haproxy:ro`, '--tmpfs', '/run/haproxy',
     HAPROXY_IMAGE, 'haproxy', '-f', '/etc/haproxy/haproxy.cfg',
   ]);
 }
@@ -397,13 +422,19 @@ async function main(): Promise<void> {
     const features = quiet(['exec', `${PREFIX}-client`, 'curl', '-V']).stdout;
     check('curl mit HTTP/2 und HTTP/3', installed.status === 0 && /\bHTTP2\b/.test(features) && /\bHTTP3\b/.test(features), features.split('\n')[0] ?? installed.stderr.trim());
     if (!(await waitFor('CrowdSec bereit', () => quiet(['exec', `${PREFIX}-crowdsec`, 'cscli', 'lapi', 'status']).status === 0, 240_000))) return;
-    if (!(await waitFor('Bouncer bereit', () => quiet(['logs', `${PREFIX}-bouncer`]).stderr.includes('Serving TCP') || quiet(['logs', `${PREFIX}-bouncer`]).stdout.includes('Serving TCP')))) return;
+    if (!(await bouncerReady())) return;
     check('Bouncer angemeldet', cscli(['bouncers', 'list', '-o', 'json']).includes('"hapm"'));
     console.log(`  CrowdSec ${cscli(['version']).match(/version:\s*(\S+)/)?.[1] ?? '?'} (${CROWDSEC_IMAGE}), Bouncer ${BOUNCER_IMAGE} ${docker(['image', 'inspect', '-f', '{{.Created}}', BOUNCER_IMAGE]).trim()}`);
 
     console.log('Je Ziel (global aus)');
     startHaproxy(dir, false);
-    if (!(await waitFor('HAProxy antwortet', async () => (await get('/', 'shop.example.org')).status === 200))) return;
+    if (!(await waitFor('HAProxy antwortet', async () => (await get('/', 'shop.example.org')).status === 200))) {
+      // Ohne das steht in der CI nur „Zeit abgelaufen“.
+      const state = quiet(['inspect', '-f', '{{.State.Status}} exit={{.State.ExitCode}}', `${PREFIX}-haproxy`]);
+      const logs = quiet(['logs', '--tail', '30', `${PREFIX}-haproxy`]);
+      console.log(`  HAProxy: ${state.stdout.trim()}\n${`${logs.stdout}${logs.stderr}`.trim()}`);
+      return;
+    }
     const plain = await get('/', 'shop.example.org');
     check('shop: GET / geht durch', plain.status === 200 && plain.text.includes('ziel'), `${plain.status}`);
     const waf = await get('/.env', 'shop.example.org');
@@ -474,6 +505,8 @@ async function main(): Promise<void> {
     writeFileSync(join(dir, 'cs/acquis/hapm.yaml'), acquis('block'));
     docker(['restart', `${PREFIX}-crowdsec`]);
     if (!(await waitFor('CrowdSec mit OWASP bereit', () => quiet(['exec', `${PREFIX}-crowdsec`, 'cscli', 'lapi', 'status']).status === 0, 240_000))) return;
+    // Während des Neustarts war die lokale API weg, und der Bouncer hat sich beendet.
+    if (!(await bouncerReady())) return;
     const crsReady = await waitFor(
       'OWASP-Regeln greifen',
       () => curl('1.1', 'shop.example.org', XSS_PATH).status === 403,
