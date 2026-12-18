@@ -312,7 +312,7 @@ export default function RulesPanel() {
             <div className="card-header">
               <div>
                 <h2 className="card-title">{t('Regelsammlungen')}</h2>
-                <p className="card-subtitle">{t('Aus dem Hub von CrowdSec.')}</p>
+                <p className="card-subtitle">{t('Aus dem Hub von CrowdSec, dazu feste Ausnahmen von HAPM.')}</p>
               </div>
               <button
                 type="button"
@@ -341,6 +341,30 @@ export default function RulesPanel() {
                         <div className="detail-sub mono">{entry.name}</div>
                       </td>
                       <td data-label={t('Version')}>{entry.version ?? MISSING}</td>
+                      <td data-label={t('Aktiv')}>
+                        {entry.installed ? (
+                          <span className="badge-status badge-success">
+                            <Check size={12} />
+                            {t('Immer an')}
+                          </span>
+                        ) : (
+                          <span className="badge-status badge-danger">{t('Fehlt')}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {data.own.map((entry) => (
+                    <tr key={entry.name}>
+                      <td data-label="primary">
+                        <span className="form-label-row">
+                          <strong>{t(entry.label)}</strong>
+                          <InfoHint text={t(entry.hint)} />
+                        </span>
+                        <div className="detail-sub mono">{entry.name}</div>
+                      </td>
+                      <td data-label={t('Version')}>
+                        <span data-tooltip={t('Feste Ausnahme von HAPM, gilt für alle Ziele.')}>HAPM</span>
+                      </td>
                       <td data-label={t('Aktiv')}>
                         {entry.installed ? (
                           <span className="badge-status badge-success">

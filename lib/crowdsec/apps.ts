@@ -417,28 +417,57 @@ export const APP_RULES: readonly AppRules[] = [
     ),
     hub: [{ type: 'parsers', name: 'crowdsecurity/music-assistant-allowlist' }],
   },
+];
+
+/**
+ * Feste Ausnahmen von HAPM, für jedes Ziel und ohne Auswahl: Verkehr, den fast
+ * jede Seite erzeugt. Eine Whitelist im Parser nimmt die Zeile aus *jedem*
+ * Szenario, auch aus der Erkennung von SQLi, XSS und empfindlichen Dateien.
+ * Für alle Ziele heißt das: das Muster muss so eng sein, dass ein Scanner es
+ * nicht an seine Anfragen hängen kann. Nur beantwortete Abrufe (ein Scanner
+ * bekommt meist 404), in Pfad und Parametern nur Buchstaben, Ziffern und
+ * `_ ~ -` (Werte auch `.`), kein `%`, keine Anführungszeichen, kein Teil mit
+ * Punkt im Pfad (`/.env`, `/x.php`).
+ */
+export interface GlobalRule extends LocalRule {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+/** Ein Parameter mit harmlosem Namen und Wert. */
+const PLAIN_PARAM = String.raw`[A-Za-z0-9_~-]+=[A-Za-z0-9_.~-]*`;
+
+export const GLOBAL_RULES: readonly GlobalRule[] = [
   {
-    id: 'nextjs',
-    label: msgid('Next.js (App Router)'),
-    kinds: ['log'],
+    id: 'nextjs-prefetch',
+    label: msgid('Prefetch von Next.js'),
     hint: msgid(
-      'Eine Seite mit Next.js lädt jeden sichtbaren Link vorab, als Abruf mit ?_rsc= am Ende der Adresse. Eine Liste mit vielen Links sind Dutzende Abrufe ohne Dateiendung in wenigen Sekunden, die CrowdSec für einen Crawler hält. Der Hub hat dafür nichts. HAPM nimmt diese Abrufe aus, wenn die Seite sie beantwortet (200 oder 304).'
+      'Seiten mit Next.js laden jeden sichtbaren Link vorab, als Abruf mit ?_rsc= am Ende der Adresse. Eine Liste mit vielen Links sind Dutzende Abrufe in wenigen Sekunden, die CrowdSec für einen Crawler hält. HAPM nimmt diese Abrufe auf allen Zielen aus, wenn die Seite sie beantwortet (200 oder 304) und die Adresse nur einfache Zeichen enthält. Ein Scanner, der ?_rsc= an seine Anfragen hängt, bleibt so erkannt.'
     ),
-    hub: [],
-    local: [
-      {
-        verbs: GET,
-        // Nur beantwortete Abrufe: ein Scanner, der `?_rsc=` anhängt, bekommt
-        // 404 und bleibt für http-probing sichtbar. Dezember 2026: 49 Abrufe in
-        // vier Sekunden aus einer Liste von Störungen, gesperrt über
-        // http-crawl-non_statics.
-        statuses: ['200', '304'],
-        path: String.raw`^/[^?]*\?([^#]*&)?_rsc=[A-Za-z0-9_-]+(&.*)?$`,
-        source: 'https://nextjs.org/docs/app/guides/prefetching',
-      },
-    ],
+    verbs: GET,
+    // Dezember 2026: 49 Abrufe in vier Sekunden aus einer Liste von Störungen
+    // (NetPulse), gesperrt über http-crawl-non_statics.
+    statuses: ['200', '304'],
+    path: String.raw`^(/[A-Za-z0-9_~-]+)*/?\?(${PLAIN_PARAM}&)*_rsc=[A-Za-z0-9_-]+(&${PLAIN_PARAM})*$`,
+    source: 'https://nextjs.org/docs/app/guides/prefetching',
   },
 ];
+
+/** Die festen Ausnahmen als ein Parser für alle Zeilen aus dem Log von HAProxy. */
+export function renderGlobalWhitelist(): string {
+  return [
+    '# Geschrieben von HAPM (feste Ausnahmen für alle Ziele). Änderungen gehen verloren.',
+    'name: hapm/allowlist',
+    `description: ${JSON.stringify('HAPM: feste Ausnahmen')}`,
+    `filter: ${JSON.stringify(HTTP_FILTER)}`,
+    'whitelist:',
+    `  reason: ${JSON.stringify('HAPM: feste Ausnahme')}`,
+    '  expression:',
+    ...GLOBAL_RULES.flatMap((rule) => [`    # ${rule.id}: ${rule.source}`, `    - ${JSON.stringify(localRuleExpression(rule))}`]),
+    '',
+  ].join('\n');
+}
 
 /**
  * Das Logo neben dem Namen, 64 px, aus dem eigenen Server: die CSP lässt

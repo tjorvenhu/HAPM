@@ -43,6 +43,7 @@ export interface CrowdsecRules {
   crs: CrsMode;
   apps: CrowdsecAppRules[];
   base: { name: string; installed: boolean; version: string | null }[];
+  own: { name: string; label: string; hint: string; installed: boolean }[];
   optional: { name: string; label: string; hint: string; installed: boolean; version: string | null }[];
   /**
    * Änderungen, die warten, gerade laufen oder auf das Neuladen von CrowdSec

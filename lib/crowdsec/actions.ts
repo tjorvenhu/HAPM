@@ -68,6 +68,7 @@ import {
   currentAppUsage,
   currentCrsMode,
   ensureAllowlist,
+  globalWhitelistCurrent,
   reloadCrowdsec,
   setDisabledMarker,
   writeAppFiles,
@@ -75,7 +76,7 @@ import {
 } from './setup';
 import { localServer } from '../helpers';
 import { startHaproxyRun, waitForRun } from '../haproxy/runner';
-import { APP_RULES, appLogo, hubItemsOf, type AppUse } from './apps';
+import { APP_RULES, GLOBAL_RULES, appLogo, hubItemsOf, type AppUse } from './apps';
 import { syncAllowFile } from './allow-file';
 import { assertDataWritable, isReplica, replicaDataRefusal } from '../sync/role';
 import { enqueueRuleChange, pendingRuleChanges, ruleRunActive, type RuleJob } from './rule-jobs';
@@ -741,6 +742,8 @@ export async function crowdsecRules() {
     apps,
     crs: currentCrsMode(),
     base: BASE_COLLECTIONS.map((name) => ({ name, installed: installed.has(name), version: versions.get(name) || null })),
+    /** Feste Ausnahmen von HAPM für alle Ziele. `installed`: die Datei liegt in der Fassung dieses HAPM. */
+    own: GLOBAL_RULES.map((rule) => ({ name: `hapm/${rule.id}`, label: rule.label, hint: rule.hint, installed: globalWhitelistCurrent() })),
     optional: OPTIONAL_COLLECTIONS.map((entry) => ({
       ...entry,
       installed: installed.has(entry.name),

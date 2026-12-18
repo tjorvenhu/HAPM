@@ -24,6 +24,7 @@ import {
   appWhitelistFile,
   renderAppWhitelist,
   renderCrsAppScopes,
+  renderGlobalWhitelist,
   type AppRules,
   type AppUse,
 } from './apps';
@@ -43,6 +44,7 @@ import {
   BOUNCER_KEY_FILE,
   BOUNCER_NAME,
   CRS_METHODS_FILE,
+  GLOBAL_WHITELIST_FILE,
   PARSER_FILE,
   bouncerContainerName,
   crowdsecContainerName,
@@ -104,6 +106,7 @@ export function writeCrowdsecFiles(crs: CrsMode = currentCrsMode()): CrowdsecFil
   const key = bouncerKey();
   const acquis = writeIfChanged(ACQUIS_FILE, renderAcquis(crs));
   const parser = writeIfChanged(PARSER_FILE, renderBackendParser());
+  const allowlist = writeIfChanged(GLOBAL_WHITELIST_FILE, renderGlobalWhitelist());
   // Auch bei abgeschalteten OWASP-Regeln: die Datei liest nur, wer sie lädt.
   const methods = writeIfChanged(CRS_METHODS_FILE, renderCrsMethods());
   // Die Ausnahmen der Anwendungen nach den Zielen in haproxy.cfg. Was dafür
@@ -120,7 +123,7 @@ export function writeCrowdsecFiles(crs: CrsMode = currentCrsMode()): CrowdsecFil
   } catch {
     // Ohne Log-Ordner gibt es auch keinen Mitschnitt; die WAF geht trotzdem.
   }
-  const result = { mounted: true, crowdsecChanged: acquis || parser || methods || apps, bouncerChanged: bouncer };
+  const result = { mounted: true, crowdsecChanged: acquis || parser || allowlist || methods || apps, bouncerChanged: bouncer };
   // Beim Start laufen die Container noch nicht (Compose startet sie nach HAPM)
   // oder noch mit den alten Dateien (Update von HAPM). Den Neustart holt
   // `reconcileCrowdsec` nach, sobald sie laufen.
@@ -131,6 +134,11 @@ export function writeCrowdsecFiles(crs: CrsMode = currentCrsMode()): CrowdsecFil
 }
 
 const store = globalThis as unknown as { __hapmCrowdsecPending?: { crowdsec: boolean; bouncer: boolean } };
+
+/** Ob die festen Ausnahmen in der aktuellen Fassung liegen. */
+export function globalWhitelistCurrent(): boolean {
+  return readText(GLOBAL_WHITELIST_FILE) === renderGlobalWhitelist();
+}
 
 /** Ob die eigene Whitelist einer Anwendung liegt. */
 export function appWhitelistPresent(app: AppRules): boolean {

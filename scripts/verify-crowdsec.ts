@@ -67,6 +67,7 @@ import {
   type CrsMode,
 } from '../lib/crowdsec/files';
 import { parseAlerts, parseDecisions } from '../lib/crowdsec/data';
+import { renderGlobalWhitelist } from '../lib/crowdsec/apps';
 
 const NETWORK = 'hapm-verify-crowdsec';
 const PREFIX = 'hapm-verify-cs';
@@ -147,6 +148,7 @@ function stage(): string {
   writeFileSync(join(dir, 'cs/acquis/hapm.yaml'), acquis('off'));
   writeFileSync(join(dir, 'cs/crs/hapm-config.conf'), renderCrsMethods());
   writeFileSync(join(dir, 'cs/parser/hapm-backend.yaml'), renderBackendParser());
+  writeFileSync(join(dir, 'cs/parser/hapm-allowlist.yaml'), renderGlobalWhitelist());
   writeFileSync(join(dir, 'cs/secrets/bouncer_key_hapm'), KEY);
   writeFileSync(
     join(dir, 'cs/bouncer/crowdsec-spoa-bouncer.yaml'),
@@ -407,6 +409,7 @@ async function main(): Promise<void> {
       '-v', '/var/lib/crowdsec/data', '-v', '/etc/crowdsec',
       '-v', `${join(dir, 'cs/acquis/hapm.yaml')}:/etc/crowdsec/acquis.d/hapm.yaml:ro`,
       '-v', `${join(dir, 'cs/parser/hapm-backend.yaml')}:/etc/crowdsec/parsers/s02-enrich/hapm-backend.yaml:ro`,
+      '-v', `${join(dir, 'cs/parser/hapm-allowlist.yaml')}:/etc/crowdsec/parsers/s02-enrich/hapm-allowlist.yaml:ro`,
       '-v', `${join(dir, 'cs/crs')}:/var/lib/crowdsec/data/crs-plugins/hapm:ro`,
       '-v', `${join(dir, 'cs/secrets')}:/run/secrets:ro`,
       '-v', `${join(dir, 'log')}:/var/log/haproxy:ro`,
@@ -497,6 +500,19 @@ async function main(): Promise<void> {
     const logAlert = parseAlerts(JSON.parse(cscli(['alerts', 'list', '-o', 'json']))).find((a) => a.source === '198.51.100.77');
     check('Szenario trägt das Backend', logAlert?.targetBackend === 'shop', JSON.stringify(logAlert?.targetBackend));
     check('Szenario sperrt die Adresse', (logAlert?.decisions ?? 0) > 0);
+
+    // Die feste Ausnahme für das Prefetch von Next.js (`GLOBAL_RULES`): dieselben
+    // 60 Abrufe ohne `_rsc` sind ein Crawler, mit nicht.
+    const crawl = (ip: string, query: string) =>
+      Array.from(
+        { length: 60 },
+        (_, i) =>
+          `${stamp} haproxy: ${ip}:6${i} [${date}] public_https~ shop/ziel 0/0/1/2/3 200 900 - - ---- 1/1/0/0/0 0/0 "GET https://shop.example.org/incidents/NP-${i}${query} HTTP/2.0"`
+      );
+    appendFileSync(join(dir, 'log/haproxy.log'), `${[...crawl('198.51.100.78', '?_rsc=flvwxfIHMLampCS-'), ...crawl('198.51.100.79', '')].join('\n')}\n`);
+    await waitFor('Crawler ohne _rsc erkannt', () => cscli(['alerts', 'list', '-o', 'json']).includes('198.51.100.79'), 60_000);
+    await sleep(5000);
+    check('Prefetch von Next.js (?_rsc=) führt zu keinem Alarm', !cscli(['alerts', 'list', '-o', 'json']).includes('198.51.100.78'));
 
     // Wie der Schalter in der Oberfläche: erst die Sammlung, dann die Quellen,
     // sonst hängt CrowdSec an einer AppSec-Konfiguration, die es nicht gibt.

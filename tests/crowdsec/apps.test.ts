@@ -4,11 +4,13 @@ import sharp from 'sharp';
 import { describe, it, expect } from 'vitest';
 import {
   APP_RULES,
+  GLOBAL_RULES,
   appLogo,
   crsPluginVariable,
   localRuleExpression,
   renderAppWhitelist,
   renderCrsAppScopes,
+  renderGlobalWhitelist,
   type AppUse,
   type LocalRule,
 } from '@/lib/crowdsec/apps';
@@ -57,9 +59,6 @@ describe('eigene Ausnahmen je Anwendung', () => {
     ['audiobookshelf', 'GET', '404', '/api/authors/0b6f0c3e-1111/image?ts=123'],
     ['navidrome', 'GET', '404', '/share/img/eyJhbGciOi'],
     ['git', 'HEAD', '302', '/group/sub/repo.git'],
-    ['nextjs', 'GET', '200', '/incidents/NP-2026-000110?_rsc=flvwxfIHMLampCS-'],
-    ['nextjs', 'GET', '200', '/?_rsc=kHAfbHGH0WZuqbQh'],
-    ['nextjs', 'GET', '304', '/status?page=2&_rsc=UO9L9SkCrqRM_qWZ'],
   ])('%s: %s %s %s', (app, verb, status, path) => {
     expect(allowed(verb, status, path)).toBe(app);
   });
@@ -82,10 +81,6 @@ describe('eigene Ausnahmen je Anwendung', () => {
     ['HEAD', '404', '/remote.php/dav/files/../../.env'],
     ['GET', '404', '/share/img/x/../../wp-login.php'],
     ['GET', '404', '/.well-known/matrix/../../.git/config'],
-    ['GET', '404', '/.env?_rsc=abc'],
-    ['GET', '200', '/x?_rsc=abc/../../.env'],
-    ['GET', '200', '/x?foo_rsc=abc'],
-    ['POST', '200', '/incidents?_rsc=abc'],
   ])('nimmt Scanner nicht aus: %s %s %s', (verb, status, path) => {
     expect(allowed(verb, status, path)).toBeNull();
   });
@@ -106,6 +101,54 @@ describe('eigene Ausnahmen je Anwendung', () => {
     const ids = APP_RULES.map((app) => app.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const app of APP_RULES) expect(app.hub.length + (app.local?.length ?? 0)).toBeGreaterThan(0);
+  });
+});
+
+describe('feste Ausnahmen für alle Ziele', () => {
+  const global = (verb: string, status: string, path: string) => GLOBAL_RULES.some((rule) => matches(rule, verb, status, path));
+
+  // Die ersten aus dem Log, das zur Sperre geführt hat (NetPulse, Dezember 2026).
+  it.each([
+    ['GET', '200', '/incidents/NP-2026-000110?_rsc=flvwxfIHMLampCS-'],
+    ['GET', '200', '/?_rsc=kHAfbHGH0WZuqbQh'],
+    ['GET', '200', '/explore?view=matrix&_rsc=tXyZJ52UQVBCVsD3'],
+    ['GET', '200', '/about/measurements/report?_rsc=UO9L9SkCrqRM_qWZ'],
+    ['HEAD', '304', '/status?page=2&_rsc=UO9L9SkCrqRM_qWZ&sort=desc'],
+  ])('nimmt das Prefetch von Next.js aus: %s %s %s', (verb, status, path) => {
+    expect(global(verb, status, path)).toBe(true);
+  });
+
+  it.each([
+    // Nicht beantwortet: Scanner, die ?_rsc= anhängen, bleiben erkannt.
+    ['GET', '404', '/wp-login.php?_rsc=abc'],
+    ['GET', '403', '/admin?_rsc=abc'],
+    // Teile mit Punkt: Dateien, die ein Scanner sucht.
+    ['GET', '200', '/.env?_rsc=abc'],
+    ['GET', '200', '/.git/config?_rsc=abc'],
+    ['GET', '200', '/backup.sql?_rsc=abc'],
+    ['GET', '200', '/wp-login.php?_rsc=abc'],
+    // Angriffe in Parametern oder Pfad.
+    ['GET', '200', "/suche?q=1'+OR+1=1--&_rsc=abc"],
+    ['GET', '200', '/suche?q=%27%20OR%201=1&_rsc=abc'],
+    ['GET', '200', '/suche?q=<script>alert(1)</script>&_rsc=abc'],
+    ['GET', '200', '/a%2e%2e/etc/passwd?_rsc=abc'],
+    ['GET', '200', '/x?_rsc=abc&next=../../.env'],
+    ['GET', '200', '/x?_rsc=abc/../../.env'],
+    // Kein Prefetch.
+    ['GET', '200', '/x?foo_rsc=abc'],
+    ['GET', '200', '/incidents'],
+    ['POST', '200', '/incidents?_rsc=abc'],
+  ])('nimmt nichts anderes aus: %s %s %s', (verb, status, path) => {
+    expect(global(verb, status, path)).toBe(false);
+  });
+
+  it('gilt für alle Backends, mit Quelle über jedem Ausdruck', () => {
+    const text = renderGlobalWhitelist();
+    expect(text).toContain('name: hapm/allowlist\n');
+    expect(JSON.parse(text.split('\n').find((line) => line.startsWith('filter: '))!.slice(8))).not.toContain('backend_name');
+    const lines = text.split('\n').filter((line) => line.startsWith('    - '));
+    expect(lines.map((line) => JSON.parse(line.slice(6)))).toEqual(GLOBAL_RULES.map(localRuleExpression));
+    for (const rule of GLOBAL_RULES) expect(text).toContain(`    # ${rule.id}: ${rule.source}\n`);
   });
 });
 

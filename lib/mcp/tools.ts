@@ -970,7 +970,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_crowdsec_rules',
     title: 'CrowdSec rules',
     description:
-      'The OWASP CRS mode (off or block), the base collections, rules per application (apps: exclusions against known false bans, ' +
+      'The OWASP CRS mode (off or block), the base collections, own (fixed exclusions by HAPM for every service), rules per application (apps: exclusions against known false bans, ' +
       'for WordPress also virtual patches; services = the services that name this app in their "app" field, the rules are ' +
       'installed while at least one does; partial = only some parts installed) and further optional collections.',
     input: {},

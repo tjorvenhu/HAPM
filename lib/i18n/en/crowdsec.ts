@@ -145,7 +145,6 @@ export const crowdsec: Readonly<Record<string, string>> = {
   'Anwendung suchen…': 'Search applications…',
   'Anwendung suchen': 'Search applications',
   Regelsammlungen: 'Rule collections',
-  'Aus dem Hub von CrowdSec.': 'From the CrowdSec hub.',
   'Regeln aktualisieren': 'Update rules',
   Sammlung: 'Collection',
   'Immer an': 'Always on',
@@ -319,9 +318,11 @@ export const crowdsec: Readonly<Record<string, string>> = {
     'On start, Actual Budget loads its database migrations as individual .sql files. Many such requests in a short time look like a crawler to CrowdSec. The exclusion covers these paths.',
   'Music Assistant lädt Cover über /imageproxy/ mit einer langen Kennung je Bild, fehlende Bilder antworten mit 404. Das sieht für CrowdSec wie ein Crawler oder Scanner aus. Die Ausnahme nimmt diese Abrufe aus.':
     'Music Assistant loads covers via /imageproxy/ with a long identifier per image, and missing images answer 404. That looks like a crawler or scanner to CrowdSec. The exclusion covers these requests.',
-  'Next.js (App Router)': 'Next.js (App Router)',
-  'Eine Seite mit Next.js lädt jeden sichtbaren Link vorab, als Abruf mit ?_rsc= am Ende der Adresse. Eine Liste mit vielen Links sind Dutzende Abrufe ohne Dateiendung in wenigen Sekunden, die CrowdSec für einen Crawler hält. Der Hub hat dafür nichts. HAPM nimmt diese Abrufe aus, wenn die Seite sie beantwortet (200 oder 304).':
-    'A Next.js site prefetches every visible link, as a request with ?_rsc= at the end of the address. A list with many links means dozens of requests without a file extension within a few seconds, which CrowdSec takes for a crawler. The hub has nothing for this. HAPM excludes these requests when the site answers them (200 or 304).',
+  'Prefetch von Next.js': 'Next.js prefetch',
+  'Seiten mit Next.js laden jeden sichtbaren Link vorab, als Abruf mit ?_rsc= am Ende der Adresse. Eine Liste mit vielen Links sind Dutzende Abrufe in wenigen Sekunden, die CrowdSec für einen Crawler hält. HAPM nimmt diese Abrufe auf allen Zielen aus, wenn die Seite sie beantwortet (200 oder 304) und die Adresse nur einfache Zeichen enthält. Ein Scanner, der ?_rsc= an seine Anfragen hängt, bleibt so erkannt.':
+    'Next.js sites prefetch every visible link, as a request with ?_rsc= at the end of the address. A list with many links means dozens of requests within a few seconds, which CrowdSec takes for a crawler. HAPM excludes these requests on all services when the site answers them (200 or 304) and the address contains only plain characters. A scanner that appends ?_rsc= to its requests stays detected.',
+  'Feste Ausnahme von HAPM, gilt für alle Ziele.': 'Fixed exclusion by HAPM, applies to all services.',
+  'Aus dem Hub von CrowdSec, dazu feste Ausnahmen von HAPM.': 'From the CrowdSec hub, plus fixed exclusions by HAPM.',
 
   // Logs und Statistik
   'Was CrowdSec und sein Bouncer melden, die neueste Zeile oben.':

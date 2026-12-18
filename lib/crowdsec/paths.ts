@@ -94,6 +94,8 @@ export const ALLOWLIST_NAME = 'hapm';
 
 export const ACQUIS_FILE = 'config/acquis.d/hapm.yaml';
 export const PARSER_FILE = 'config/parsers/s02-enrich/hapm-backend.yaml';
+/** Die festen Ausnahmen für alle Ziele (`GLOBAL_RULES`). */
+export const GLOBAL_WHITELIST_FILE = 'config/parsers/s02-enrich/hapm-allowlist.yaml';
 /** Im Datenordner, weil `crowdsecurity/crs` seine Dateien dort sucht (`crs-plugins/*\/*-config.conf`). */
 export const CRS_METHODS_FILE = 'data/crs-plugins/hapm/hapm-config.conf';
 export const BOUNCER_KEY_FILE = `secrets/bouncer_key_${BOUNCER_NAME}`;

@@ -189,19 +189,30 @@ Drei Arten:
   „Wirkt auf“.
 - **Eigene Whitelists von HAPM** (`local`), wo der Hub nichts oder zu wenig hat
   (Matrix, Immich, Seafile, ONLYOFFICE, Synology, Audiobookshelf, Navidrome,
-  Git-Server, Next.js, Ergänzungen für Nextcloud, Jellyfin und Plex). Jedes Muster ist
+  Git-Server, Ergänzungen für Nextcloud, Jellyfin und Plex). Jedes Muster ist
   am Anfang und, wo der Pfad dort endet, am Ende verankert, und `..` im Pfad
   nimmt keine Ausnahme: ein Muster, das irgendwo passen darf, träfe auch die
   Parameter, und ein Scanner hängte den ausgenommenen Pfad einfach an. HAPM schreibt sie
   nach `config/parsers/s02-enrich/hapm-app-<id>.yaml`, bei jedem Start und
   jedem Abgleich neu. Aufgenommen ist nur, was in
   einem Ticket oder im Forum von CrowdSec **mit Pfad und Status** belegt ist;
-  die Quelle steht am Eintrag und als Kommentar in der Datei.
-  Ausnahme: Next.js. Für das Prefetch (`?_rsc=`) gibt es kein Ticket, Quelle
-  ist die Doku von Next.js, belegt ist der Fall im Betrieb (Dezember 2026, 49
-  Abrufe in vier Sekunden, `http-crawl-non_statics`). Fälle ohne Pfad
+  die Quelle steht am Eintrag und als Kommentar in der Datei. Fälle ohne Pfad
   (Kavita, Outline, Vaultwarden) oder mit einem Szenario, das HAPM nicht
   installiert (Home Assistant, `http-generic-403-bf`), fehlen bewusst.
+
+**Feste Ausnahmen für alle Ziele** (`GLOBAL_RULES` in `lib/crowdsec/apps.ts`,
+Datei `config/parsers/s02-enrich/hapm-allowlist.yaml`, bei jedem Start neu):
+Verkehr, den fast jede Seite erzeugt, ohne Auswahl am Ziel. Bisher nur das
+Prefetch von Next.js (`?_rsc=`): eine Liste mit vielen Links lädt jeden
+sichtbaren Link vorab, im Betrieb 49 Abrufe in vier Sekunden, gesperrt über
+`http-crawl-non_statics` (Dezember 2026). Weil eine Whitelist im Parser die
+Zeile aus *jedem* Szenario nimmt, auch aus SQLi, XSS und empfindlichen
+Dateien, ist das Muster bewusst eng: nur 200 und 304, in Pfad und Parametern
+nur Buchstaben, Ziffern und `_ ~ -` (Werte auch `.`), kein Pfadteil mit Punkt.
+Ein Scanner, der `?_rsc=` anhängt, bleibt so erkannt; ein Crawler mit sauberen
+Adressen könnte sich damit an `http-crawl-non_statics` vorbeimogeln, das ist
+der Preis. Die Seite zeigt sie unter „Regelsammlungen“ als „Immer an“.
+`pnpm crowdsec:verify` prüft sie gegen das echte CrowdSec.
 
 **Logos** liegen als PNG mit 64 px unter `public/apps/<id>.png` (`appLogo`).
 Sie kommen vom eigenen Server, nicht von einem CDN: die CSP erlaubt Bilder nur
