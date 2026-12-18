@@ -417,6 +417,27 @@ export const APP_RULES: readonly AppRules[] = [
     ),
     hub: [{ type: 'parsers', name: 'crowdsecurity/music-assistant-allowlist' }],
   },
+  {
+    id: 'nextjs',
+    label: msgid('Next.js (App Router)'),
+    kinds: ['log'],
+    hint: msgid(
+      'Eine Seite mit Next.js lädt jeden sichtbaren Link vorab, als Abruf mit ?_rsc= am Ende der Adresse. Eine Liste mit vielen Links sind Dutzende Abrufe ohne Dateiendung in wenigen Sekunden, die CrowdSec für einen Crawler hält. Der Hub hat dafür nichts. HAPM nimmt diese Abrufe aus, wenn die Seite sie beantwortet (200 oder 304).'
+    ),
+    hub: [],
+    local: [
+      {
+        verbs: GET,
+        // Nur beantwortete Abrufe: ein Scanner, der `?_rsc=` anhängt, bekommt
+        // 404 und bleibt für http-probing sichtbar. Dezember 2026: 49 Abrufe in
+        // vier Sekunden aus einer Liste von Störungen, gesperrt über
+        // http-crawl-non_statics.
+        statuses: ['200', '304'],
+        path: String.raw`^/[^?]*\?([^#]*&)?_rsc=[A-Za-z0-9_-]+(&.*)?$`,
+        source: 'https://nextjs.org/docs/app/guides/prefetching',
+      },
+    ],
+  },
 ];
 
 /**

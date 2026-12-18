@@ -57,6 +57,9 @@ describe('eigene Ausnahmen je Anwendung', () => {
     ['audiobookshelf', 'GET', '404', '/api/authors/0b6f0c3e-1111/image?ts=123'],
     ['navidrome', 'GET', '404', '/share/img/eyJhbGciOi'],
     ['git', 'HEAD', '302', '/group/sub/repo.git'],
+    ['nextjs', 'GET', '200', '/incidents/NP-2026-000110?_rsc=flvwxfIHMLampCS-'],
+    ['nextjs', 'GET', '200', '/?_rsc=kHAfbHGH0WZuqbQh'],
+    ['nextjs', 'GET', '304', '/status?page=2&_rsc=UO9L9SkCrqRM_qWZ'],
   ])('%s: %s %s %s', (app, verb, status, path) => {
     expect(allowed(verb, status, path)).toBe(app);
   });
@@ -79,6 +82,10 @@ describe('eigene Ausnahmen je Anwendung', () => {
     ['HEAD', '404', '/remote.php/dav/files/../../.env'],
     ['GET', '404', '/share/img/x/../../wp-login.php'],
     ['GET', '404', '/.well-known/matrix/../../.git/config'],
+    ['GET', '404', '/.env?_rsc=abc'],
+    ['GET', '200', '/x?_rsc=abc/../../.env'],
+    ['GET', '200', '/x?foo_rsc=abc'],
+    ['POST', '200', '/incidents?_rsc=abc'],
   ])('nimmt Scanner nicht aus: %s %s %s', (verb, status, path) => {
     expect(allowed(verb, status, path)).toBeNull();
   });

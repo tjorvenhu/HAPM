@@ -189,14 +189,17 @@ Drei Arten:
   „Wirkt auf“.
 - **Eigene Whitelists von HAPM** (`local`), wo der Hub nichts oder zu wenig hat
   (Matrix, Immich, Seafile, ONLYOFFICE, Synology, Audiobookshelf, Navidrome,
-  Git-Server, Ergänzungen für Nextcloud, Jellyfin und Plex). Jedes Muster ist
+  Git-Server, Next.js, Ergänzungen für Nextcloud, Jellyfin und Plex). Jedes Muster ist
   am Anfang und, wo der Pfad dort endet, am Ende verankert, und `..` im Pfad
   nimmt keine Ausnahme: ein Muster, das irgendwo passen darf, träfe auch die
   Parameter, und ein Scanner hängte den ausgenommenen Pfad einfach an. HAPM schreibt sie
   nach `config/parsers/s02-enrich/hapm-app-<id>.yaml`, bei jedem Start und
   jedem Abgleich neu. Aufgenommen ist nur, was in
   einem Ticket oder im Forum von CrowdSec **mit Pfad und Status** belegt ist;
-  die Quelle steht am Eintrag und als Kommentar in der Datei. Fälle ohne Pfad
+  die Quelle steht am Eintrag und als Kommentar in der Datei.
+  Ausnahme: Next.js. Für das Prefetch (`?_rsc=`) gibt es kein Ticket, Quelle
+  ist die Doku von Next.js, belegt ist der Fall im Betrieb (Dezember 2026, 49
+  Abrufe in vier Sekunden, `http-crawl-non_statics`). Fälle ohne Pfad
   (Kavita, Outline, Vaultwarden) oder mit einem Szenario, das HAPM nicht
   installiert (Home Assistant, `http-generic-403-bf`), fehlen bewusst.
 
