@@ -3,9 +3,9 @@
  *
  * Zwei Container gehören dazu (docs/crowdsec.md): `hapm-crowdsec` (die
  * Erkennung, die lokale API und die WAF) und `hapm-crowdsec-bouncer` (der
- * SPOE-Agent, den HAProxy je Anfrage fragt). Beide laufen nur, wenn der Stack
- * sie nicht abgewählt hat (`HAPM_CROWDSEC_OFF=1` in `.env`, dann sind beide
- * Dienste für Compose nicht da).
+ * SPOE-Agent, den HAProxy je Anfrage fragt). CrowdSec ist experimentell und
+ * nur auf Wunsch dabei: beide Dienste stehen im Compose-Profil `crowdsec`, das
+ * `COMPOSE_PROFILES` in `.env` einschaltet (`install.sh --crowdsec`).
  *
  * Nur Server: `crowdsecInstalled` sieht im Dateisystem nach.
  */
@@ -21,9 +21,23 @@ export function bouncerContainerName(): string {
   return process.env.HAPM_CROWDSEC_BOUNCER_CONTAINER || 'hapm-crowdsec-bouncer';
 }
 
-/** Ob der Stack CrowdSec mitbringt. Gesetzt heißt: bei der Installation abgewählt. */
+/** Das Compose-Profil der beiden Dienste. */
+export const CROWDSEC_PROFILE = 'crowdsec';
+
+/**
+ * Ob der Stack CrowdSec mitbringt. Compose reicht `COMPOSE_PROFILES` als
+ * `HAPM_COMPOSE_PROFILES` durch, auch leer. Fehlt die Variable ganz, läuft HAPM
+ * mit einer `docker-compose.yml` von davor: dort gehörte CrowdSec dazu, außer
+ * `HAPM_CROWDSEC_OFF` war gesetzt. Ein Update nur des Abbilds ändert an der
+ * Datei nichts, ein Server mit CrowdSec behält es also.
+ */
 export function crowdsecInStack(): boolean {
-  return !process.env.HAPM_CROWDSEC_OFF;
+  const profiles = process.env.HAPM_COMPOSE_PROFILES;
+  if (profiles === undefined) return !process.env.HAPM_CROWDSEC_OFF;
+  return profiles
+    .split(',')
+    .map((name) => name.trim())
+    .includes(CROWDSEC_PROFILE);
 }
 
 /**

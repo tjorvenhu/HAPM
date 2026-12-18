@@ -8,6 +8,7 @@ import PageHeading from '@/components/PageHeading';
 import { SkeletonRows } from '@/components/Skeleton';
 import AreaTabs, { useArea, type Area } from '@/components/AreaTabs';
 import BrandLogo from '@/components/BrandLogo';
+import ExperimentalBadge from '@/components/crowdsec/ExperimentalBadge';
 import OverviewPanel from '@/components/crowdsec/OverviewPanel';
 import DecisionsPanel from '@/components/crowdsec/DecisionsPanel';
 import AllowlistPanel from '@/components/crowdsec/AllowlistPanel';
@@ -105,7 +106,11 @@ function CrowdsecView() {
       <div className="page-header">
         <PageHeading
           icon={<BrandLogo brand="crowdsec" size={22} />}
-          title="CrowdSec"
+          title={
+            <>
+              CrowdSec <ExperimentalBadge />
+            </>
+          }
           back={{ label: t('Ziele'), href: '/reverse-proxy' }}
           note={t('WAF, Sperren und Freigaben')}
         />

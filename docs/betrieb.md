@@ -105,19 +105,18 @@ unter dem Namen `crowdsec` (lokale API auf 8080, WAF auf 7422). Im Netz des
 Hosts lägen beide Ports auf jeder Adresse des Servers, und 8080 ist oft schon
 belegt. Veröffentlicht wird nur der Port des Bouncers, und der nur auf
 `127.0.0.1:${HAPM_SPOA_PORT:-7423}`: dort erreicht ihn HAProxy aus dem Netz des
-Hosts, von außen niemand. Beide Dienste tragen
-`profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]`: ohne die Variable sind sie
-dabei, mit `HAPM_CROWDSEC_OFF=1` in `.env` (oder `install.sh --no-crowdsec`)
-sieht Compose sie nicht, holt keine Abbilder und legt keine Container an.
-Abschalten im laufenden Stack: Variable setzen,
-`docker compose rm -sf crowdsec crowdsec-bouncer`, dann `docker compose up -d`.
-Warum so, steht in [`crowdsec.md`](crowdsec.md).
+Hosts, von außen niemand. CrowdSec ist experimentell und nur auf Wunsch dabei:
+beide Dienste tragen `profiles: [crowdsec]`, eingeschaltet mit
+`COMPOSE_PROFILES=crowdsec` in `.env` (`install.sh --crowdsec`). Ohne sieht
+Compose sie nicht, holt keine Abbilder und legt keine Container an. Wie
+bestehende Installationen mit CrowdSec es behalten, steht in
+[`crowdsec.md`](crowdsec.md).
 
 **Was HAPM zu CrowdSec wissen muss**, alles mit Vorgabe:
 
 | Variable | Vorgabe | Wofür |
 |---|---|---|
-| `HAPM_CROWDSEC_OFF` | leer | `1`: der Stack bringt CrowdSec nicht mit. Compose (Profil) und HAPM (`crowdsecInStack`) lesen sie |
+| `COMPOSE_PROFILES` | leer | `crowdsec`: der Stack bringt CrowdSec mit. Compose liest sie, HAPM als `HAPM_COMPOSE_PROFILES` (`crowdsecInStack`) |
 | `HAPM_SPOA_PORT` | `7423` | Port des Bouncers auf `127.0.0.1` des Servers, für Compose und `backend hapm_crowdsec_spoa` |
 | `HAPM_CROWDSEC_CONTAINER` | `hapm-crowdsec` | Name des Containers, in dem `cscli` läuft |
 | `HAPM_CROWDSEC_BOUNCER_CONTAINER` | `hapm-crowdsec-bouncer` | Name des Bouncers, für Log und Updates |
@@ -588,7 +587,7 @@ und lehnt alles außer `differs` ab (409).
   Herunterladen selbst tut: Konto, Zertifikate und `account.conf` bleiben.
   `--upgrade` ruft HAPM nicht mehr auf.
 - **CrowdSec und der Bouncer:** wie HAProxy, ohne Prüfung vorab, sofern der
-  Stack sie mitbringt (ohne `HAPM_CROWDSEC_OFF`). Solange der Bouncer getauscht
+  Stack sie mitbringt (Profil `crowdsec`). Solange der Bouncer getauscht
   wird, gehen Anfragen ungeprüft durch (fail-open, siehe
   [`crowdsec.md`](crowdsec.md)).
 

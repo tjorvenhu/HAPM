@@ -31,8 +31,8 @@ services:
       TZ: ${TZ:-Europe/Berlin}
       # Zertifizierungsstelle. `letsencrypt_test` zum Ausprobieren ohne Kontingent.
       HAPM_ACME_SERVER: ${HAPM_ACME_SERVER:-letsencrypt}
-      # Gesetzt (1), wenn CrowdSec bei der Installation abgewählt wurde.
-      HAPM_CROWDSEC_OFF: ${HAPM_CROWDSEC_OFF:-}
+      # Die eingeschalteten Profile. Steht crowdsec darin, gehört CrowdSec zum Stack.
+      HAPM_COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       # Wo HAProxy den Bouncer von CrowdSec erreicht: 127.0.0.1 und dieser Port.
       HAPM_SPOA_PORT: ${HAPM_SPOA_PORT:-7423}
     depends_on:
@@ -113,21 +113,19 @@ services:
         max-size: "50m"
         max-file: "3"
 
-  # ── CrowdSec (WAF) ───────────────────────────────────────────────────────
-  # Gehört zum Stack, prüft aber nichts, bis es in der Oberfläche eingeschaltet
-  # wird (für alle Ziele oder je Ziel). Abwählen: HAPM_CROWDSEC_OFF=1 in .env,
-  # dann `docker compose rm -sf crowdsec crowdsec-bouncer` und `docker compose up -d`. Beide Container hängen nur im Netz
-  # des Stacks; nach außen ist nur der Bouncer offen, und nur auf 127.0.0.1.
-  # Siehe docs/crowdsec.md.
+  # ── CrowdSec (WAF, experimentell) ────────────────────────────────────────
+  # Nur auf Wunsch dabei: COMPOSE_PROFILES=crowdsec in .env (oder
+  # `sh install.sh --crowdsec`), dann `docker compose up -d`. Auch dann prüft
+  # es nichts, bis es in der Oberfläche eingeschaltet wird (für alle Ziele oder
+  # je Ziel). Beide Container hängen nur im Netz des Stacks; nach außen ist nur
+  # der Bouncer offen, und nur auf 127.0.0.1. Siehe docs/crowdsec.md.
 
   crowdsec:
     image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.3}
     container_name: hapm-crowdsec
     restart: unless-stopped
-    # Ohne HAPM_CROWDSEC_OFF ein leeres Profil, also immer dabei. Mit
-    # HAPM_CROWDSEC_OFF=1 ein Profil, das niemand einschaltet: Compose holt
-    # dann weder das Abbild noch legt es den Container an.
-    profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
+    # Ohne das Profil holt Compose weder das Abbild noch legt es den Container an.
+    profiles: [crowdsec]
     environment:
       TZ: ${TZ:-Europe/Berlin}
       # Das Log von HAProxy und die WAF. Weitere Regeln schaltet die Oberfläche dazu.
@@ -154,7 +152,7 @@ services:
     image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:v0.3.1}
     container_name: hapm-crowdsec-bouncer
     restart: unless-stopped
-    profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
+    profiles: [crowdsec]
     depends_on:
       - crowdsec
     ports:

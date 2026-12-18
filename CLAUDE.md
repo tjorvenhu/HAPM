@@ -6,8 +6,9 @@ richtet HAPM selbst ein. Gedacht für `docker compose up -d` auf dem Server, der
 der Reverse-Proxy sein soll.
 
 Next.js (App Router) mit TypeScript strict, pnpm. Drei Container: HAPM, HAProxy
-(offizielles Abbild) und Postgres. Dazu, abschaltbar, zwei für CrowdSec
-(`hapm-crowdsec`, `hapm-crowdsec-bouncer`).
+(offizielles Abbild) und Postgres. Dazu, experimentell und nur auf Wunsch
+(Compose-Profil `crowdsec`), zwei für CrowdSec (`hapm-crowdsec`,
+`hapm-crowdsec-bouncer`).
 
 ## Wo was steht
 

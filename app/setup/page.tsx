@@ -29,6 +29,7 @@ import { SetupStepper } from './SetupStepper';
 import { SetupSuccess } from './SetupSuccess';
 import { InfoHint } from '@/ui/primitives/InfoHint';
 import BrandLogo from '@/components/BrandLogo';
+import ExperimentalBadge from '@/components/crowdsec/ExperimentalBadge';
 import Select from '@/components/Select';
 import IpAllowList from '@/components/IpAllowList';
 import FormHint from '@/components/FormHint';
@@ -529,7 +530,8 @@ function ExposureStep({
   const { t } = useT();
   const [choice, setChoice] = useState<Exposure | null>(setup.exposure);
   /** Aus dem Internet schlägt der Assistent CrowdSec für alle Ziele vor. */
-  const [crowdsec, setCrowdsec] = useState(setup.crowdsec ?? true);
+  // Experimentell: der Assistent schlägt es nicht vor, wer es installiert hat, schaltet es selbst ein.
+  const [crowdsec, setCrowdsec] = useState(setup.crowdsec ?? false);
   const [error, setError] = useState('');
   const { notify } = useToast();
   const [saving, setSaving] = useState(false);
@@ -584,9 +586,10 @@ function ExposureStep({
             <span>
               <BrandLogo brand="crowdsec" size={16} />
               {t('CrowdSec (WAF) für alle Ziele einschalten')}
+              <ExperimentalBadge />
               <InfoHint
                 text={t(
-                  'Empfohlen für einen Server im Internet. CrowdSec prüft jede Anfrage auf bekannte Angriffe und sperrt Adressen, die scannen oder Passwörter raten. Abgelehnt wird mit 403. Später unter Reverse-Proxy, CrowdSec zu ändern, auch je Ziel.'
+                  'CrowdSec prüft jede Anfrage auf bekannte Angriffe und sperrt Adressen, die scannen oder Passwörter raten. Abgelehnt wird mit 403. CrowdSec ist experimentell: auch echte Benutzer können gesperrt werden. Später unter Reverse-Proxy, CrowdSec zu ändern, auch je Ziel.'
                 )}
               />
             </span>

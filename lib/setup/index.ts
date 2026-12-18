@@ -44,7 +44,7 @@ export interface SetupView extends Omit<SetupChoices, 'execution'> {
   serverAddresses: string[];
   /** Die Adresse des Aufrufers, als Vorschlag für die erlaubten Adressen. `null`: unbekannt. */
   clientIp: string | null;
-  /** Ob der Stack CrowdSec mitbringt: dann schlägt der Assistent es vor. */
+  /** Ob der Stack CrowdSec mitbringt: dann bietet der Assistent es an (aus, es ist experimentell). */
   crowdsecInStack: boolean;
   /**
    * Ob die Einrichtung den Eintrag der Oberfläche beim Anbieter selbst setzen

@@ -134,24 +134,14 @@ export default function OverviewPanel({ data, onChanged }: { data: CrowdsecOverv
 
   if (!status.inStack) {
     if (status.missing === 'disabled') return <DisabledState onChanged={onChanged} />;
-    return status.missing === 'not-installed' ? (
+    // Nicht im Stack oder von vor CrowdSec: in beiden Fällen holt es das Skript dazu.
+    return (
       <div className="empty-state sys-block">
         <BrandLogo brand="crowdsec" size={40} />
-        <h3>{t('CrowdSec ist auf diesem Server noch nicht eingerichtet')}</h3>
+        <h3>{t('CrowdSec ist auf diesem Server nicht installiert')}</h3>
         <p>
           {t(
-            'Die Installation stammt von vor CrowdSec: ihre docker-compose.yml kennt die beiden Container noch nicht. Nachrüsten mit dem Installationsskript, es holt die neue Datei und startet CrowdSec mit. Daten und Einstellungen bleiben.'
-          )}
-        </p>
-        <pre className="cs-command">sh /opt/hapm/install.sh</pre>
-      </div>
-    ) : (
-      <div className="empty-state sys-block">
-        <BrandLogo brand="crowdsec" size={40} />
-        <h3>{t('CrowdSec ist bei dieser Installation abgeschaltet')}</h3>
-        <p>
-          {t(
-            'Bei der Installation wurde CrowdSec abgewählt. Einschalten: die Zeile HAPM_CROWDSEC_OFF in der Datei .env neben docker-compose.yml entfernen und docker compose up -d ausführen, oder install.sh mit --crowdsec erneut starten.'
+            'CrowdSec ist experimentell und gehört nicht zur Grundinstallation. Dazunehmen mit dem Installationsskript: es holt die neue docker-compose.yml und startet CrowdSec mit. Daten und Einstellungen bleiben.'
           )}
         </p>
         <pre className="cs-command">sh /opt/hapm/install.sh --crowdsec</pre>

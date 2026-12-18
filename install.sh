@@ -121,10 +121,10 @@ Installieren:
                      <dir>/data: Konfiguration, Zertifikate, Datenbank.
   --port PORT        Port der Oberfläche (Vorgabe 7080)
   --image ABBILD     ein anderes Abbild von HAPM
-  --no-crowdsec      CrowdSec (WAF) nicht mitinstallieren. Ohne die Angabe gehört
-                     es zum Stack, prüft aber nichts, bis es in der Oberfläche
-                     eingeschaltet wird.
-  --crowdsec         CrowdSec wieder dazunehmen, wenn es abgewählt war
+  --crowdsec         CrowdSec (WAF, experimentell) mitinstallieren. Es prüft
+                     nichts, bis es in der Oberfläche eingeschaltet wird. Ohne
+                     die Angabe bleibt es, wie es war: neu installiert ohne.
+  --no-crowdsec      CrowdSec wieder entfernen
   --force            auch starten, wenn Port 80 oder 443 schon belegt ist
   --yes              nichts nachfragen, die Vorgaben nehmen
 
@@ -135,7 +135,7 @@ Entfernen:
   --yes              ohne Rückfrage entfernen
 
 Dieselben Angaben über die Umgebung: HAPM_DIR, HAPM_STORAGE, HAPM_PORT,
-HAPM_IMAGE, HAPM_CROWDSEC=0 (wie --no-crowdsec), HAPM_FORCE=1, HAPM_YES=1. HAPM_SOURCE nennt, woher
+HAPM_IMAGE, HAPM_CROWDSEC=1 (wie --crowdsec) oder 0, HAPM_FORCE=1, HAPM_YES=1. HAPM_SOURCE nennt, woher
 docker-compose.yml kommt (Vorgabe das Repository auf GitHub).
 EOF
 }
@@ -151,7 +151,7 @@ FORCE="${HAPM_FORCE:-0}"
 YES="${HAPM_YES:-0}"
 KEEP_DATA=0
 # Leer heißt: nicht angegeben. Dann bleibt, was in .env steht, und eine neue
-# .env bekommt CrowdSec.
+# .env bekommt CrowdSec nicht.
 CROWDSEC="${HAPM_CROWDSEC:-}"
 
 while [ $# -gt 0 ]; do
@@ -757,7 +757,6 @@ if [ ! -f .env ]; then
     printf 'HAPM_STORAGE=%s\n' "$STORAGE"
     [ -z "$ZONE" ] || printf 'TZ=%s\n' "$ZONE"
     [ -z "$IMAGE" ] || printf 'HAPM_IMAGE=%s\n' "$IMAGE"
-    [ "$CROWDSEC" != 0 ] || printf 'HAPM_CROWDSEC_OFF=1\n'
   } >.env
   note ".env angelegt."
 else
@@ -774,30 +773,57 @@ else
   fi
 fi
 
-# CrowdSec an- oder abwählen. Abgewählt steht HAPM_CROWDSEC_OFF=1 in .env: dann
-# sieht Compose die beiden Dienste gar nicht, holt ihre Abbilder nicht und legt
-# keine Container an. Ohne Angabe bleibt .env, wie sie ist.
+# CrowdSec ist experimentell und nur auf Wunsch dabei: das Profil crowdsec in
+# COMPOSE_PROFILES (.env). Ohne es sieht Compose die beiden Dienste nicht, holt
+# ihre Abbilder nicht und legt keine Container an. Ohne Angabe bleibt .env, wie
+# sie ist.
 case "$CROWDSEC" in
   "" | 0 | 1) ;;
   *) fail "HAPM_CROWDSEC ist 0 oder 1, nicht $CROWDSEC." ;;
 esac
-# Eine Zeile HAPM_CROWDSEC=… aus einer früheren Fassung dieses Skripts.
+# Zeilen aus früheren Fassungen dieses Skripts: HAPM_CROWDSEC=… und
+# HAPM_CROWDSEC_OFF=1 (damals gehörte CrowdSec ohne Angabe dazu).
 if grep -q '^HAPM_CROWDSEC=' .env; then
   [ -n "$CROWDSEC" ] || CROWDSEC="$(env_value HAPM_CROWDSEC .env)"
   sed -i '/^HAPM_CROWDSEC=/d' .env
 fi
-if [ "$CROWDSEC" = 0 ] && ! grep -q '^HAPM_CROWDSEC_OFF=' .env; then
-  printf 'HAPM_CROWDSEC_OFF=1\n' >>.env
-elif [ "$CROWDSEC" = 1 ]; then
+if grep -q '^HAPM_CROWDSEC_OFF=' .env; then
+  if [ -z "$CROWDSEC" ] && [ -n "$(env_value HAPM_CROWDSEC_OFF .env)" ]; then
+    CROWDSEC=0
+  fi
   sed -i '/^HAPM_CROWDSEC_OFF=/d' .env
 fi
-if [ -n "$(env_value HAPM_CROWDSEC_OFF .env)" ]; then
-  CROWDSEC_OFF=1
-  note "CrowdSec (WAF) ist abgewählt: weder Abbilder noch Container. Dazunehmen: sh install.sh --crowdsec"
-else
-  CROWDSEC_OFF=0
-  note "CrowdSec (WAF) gehört dazu. Es prüft nichts, bis es in der Oberfläche eingeschaltet wird."
+# Eine Installation von davor (ohne Zeile COMPOSE_PROFILES), auf der CrowdSec
+# läuft, behält es: sonst fragte HAProxy bei Zielen mit CrowdSec einen
+# Bouncer, den es nicht mehr gibt.
+if [ -z "$CROWDSEC" ] && ! grep -q '^COMPOSE_PROFILES=' .env && docker inspect hapm-crowdsec >/dev/null 2>&1; then
+  CROWDSEC=1
+  note "CrowdSec lief schon und bleibt dabei."
 fi
+PROFILES="$(env_value COMPOSE_PROFILES .env | tr ',' ' ')"
+KEPT=""
+for profile in $PROFILES; do
+  [ "$profile" = crowdsec ] || KEPT="${KEPT:+$KEPT,}$profile"
+done
+case "$CROWDSEC" in
+  1) PROFILES="${KEPT:+$KEPT,}crowdsec" ;;
+  0) PROFILES="$KEPT" ;;
+  *) PROFILES="$(env_value COMPOSE_PROFILES .env)" ;;
+esac
+# Auch leer: die Zeile zeigt, dass .env schon so geführt wird. Dann gilt die
+# Übernahme oben nicht mehr, auch wenn ein alter Container noch steht.
+sed -i '/^COMPOSE_PROFILES=/d' .env
+printf 'COMPOSE_PROFILES=%s\n' "$PROFILES" >>.env
+case ",$PROFILES," in
+  *,crowdsec,*)
+    CROWDSEC_OFF=0
+    note "CrowdSec (WAF, experimentell) gehört dazu. Es prüft nichts, bis es in der Oberfläche eingeschaltet wird."
+    ;;
+  *)
+    CROWDSEC_OFF=1
+    note "CrowdSec (WAF, experimentell) ist nicht dabei. Dazunehmen: sh install.sh --crowdsec"
+    ;;
+esac
 
 mkdir -p "$STORAGE"
 # Dort liegen private Schlüssel. Die Container bekommen ihre Unterordner

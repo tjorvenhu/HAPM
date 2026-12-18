@@ -6,6 +6,7 @@ import { useApp } from '@/components/AppShell';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import BrandLogo from '@/components/BrandLogo';
+import ExperimentalBadge from './ExperimentalBadge';
 import { InfoHint } from '@/ui/primitives/InfoHint';
 import { useT } from '@/lib/i18n/react';
 import { openRun } from '@/components/runs/runs';
@@ -107,6 +108,7 @@ export function CrowdsecSwitchCard() {
           <h2 className="card-title">
             <BrandLogo brand="crowdsec" size={17} />
             {t('CrowdSec')}
+            <ExperimentalBadge />
             <InfoHint
               text={t(
                 'Abgeschaltet nimmt HAPM CrowdSec aus jedem Ziel, hält beide Container an und blendet CrowdSec in der Oberfläche aus. Sperren, Freigaben und Regeln bleiben gespeichert. Eingeschaltet laufen die Container wieder, welche Ziele geprüft werden, stellen Sie danach unter Reverse-Proxy, CrowdSec ein.'

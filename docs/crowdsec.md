@@ -1,16 +1,23 @@
 # <img src="../public/brands/crowdsec.png" alt="" width="20" height="20"> CrowdSec: WAF und Sperren
 
-HAPM bringt [CrowdSec](https://www.crowdsec.net) als Modul mit: eine WAF, die
+HAPM bringt [CrowdSec](https://www.crowdsec.net) auf Wunsch als Modul mit: eine WAF, die
 jede Anfrage prüft, bevor HAProxy sie weitergibt, dazu Szenarien, die das Log
 von HAProxy lesen und auffällige Adressen sperren. Hier steht, wie das gebaut
 ist, welche Dateien HAPM schreibt und warum es so ist und nicht anders.
 
-**Vorgabe: im Stack, aber aus.** Die beiden Container laufen nach
-`docker compose up -d` mit. Geprüft wird aber nichts, bis jemand CrowdSec in der
-Oberfläche global oder für ein Ziel einschaltet. Eine WAF, die nach einem Update
-ungefragt Anfragen ablehnt, wäre ein Ausfall, den niemand bestellt hat. Die
-Ausnahme ist der Assistent: wer dort „aus dem Internet erreichbar" wählt, dem
-schlägt er vor, CrowdSec global einzuschalten (Häkchen, vorbelegt).
+**Experimentell und nur auf Wunsch (seit Dezember 2026).** Im Betrieb hat
+CrowdSec echte Benutzer gesperrt: das Prefetch von Next.js als Crawler, die
+Vorschaubilder von Immich als Scanner, nach einer Sperre die eigenen 403 als
+Grund für die nächste. Bis das ausgereift ist, gehört CrowdSec nicht zur
+Grundinstallation: `install.sh --crowdsec` oder `COMPOSE_PROFILES=crowdsec` in
+`.env`. Die Oberfläche trägt an jeder Stelle, an der man es einschaltet, das
+Zeichen „Experimentell“ (`components/crowdsec/ExperimentalBadge.tsx`), und der
+Assistent bietet es an, schlägt es aber nicht mehr vor (Häkchen aus).
+
+**Auch installiert: im Stack, aber aus.** Geprüft wird nichts, bis jemand
+CrowdSec in der Oberfläche global oder für ein Ziel einschaltet. Eine WAF, die
+nach einem Update ungefragt Anfragen ablehnt, wäre ein Ausfall, den niemand
+bestellt hat.
 
 ## Zwei Container mehr
 
@@ -29,36 +36,48 @@ belegt. Nach außen geht nur der Port des Bouncers, und der nur auf
 `127.0.0.1:${HAPM_SPOA_PORT:-7423}`: HAProxy im Netz des Hosts erreicht ihn
 dort, von außen niemand.
 
-**Abwählen über ein Profil, das sich selbst setzt.** Beide Dienste tragen
-`profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]`. Ohne die Variable ist das
-Profil leer, und ein leeres Profil ist für Compose immer dabei: wer nur
-`docker-compose.yml` herunterlädt (Weg 1 im README) oder den Inhalt in
-Portainer einfügt, bekommt CrowdSec ohne weitere Angabe. Mit
-`HAPM_CROWDSEC_OFF=1` heißt das Profil `ohne-crowdsec`, das niemand einschaltet:
-Compose sieht die beiden Dienste dann gar nicht, holt ihre Abbilder nicht und
-legt keine Container an. HAPM liest dieselbe Variable (`crowdsecInStack()` in
-`lib/crowdsec/paths.ts`).
+**Ein gewöhnliches Compose-Profil.** Beide Dienste tragen `profiles: [crowdsec]`,
+eingeschaltet über `COMPOSE_PROFILES=crowdsec` in `.env` (oder in den
+Variablen eines Stacks in Portainer). Ohne das Profil sieht Compose die beiden
+Dienste nicht, holt ihre Abbilder nicht und legt keine Container an. HAPM
+bekommt die Profile als `HAPM_COMPOSE_PROFILES` durchgereicht
+(`crowdsecInStack()` in `lib/crowdsec/paths.ts`). `docker compose --profile
+crowdsec up -d` reicht deshalb nicht: die Container liefen, HAPM sähe sie nicht.
+
+**Bestehende Installationen.** Bis Dezember 2026 war es umgekehrt: beide
+Dienste trugen `profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]`, ohne
+Variable also ein leeres Profil, das immer dabei ist, und abgewählt hieß
+`HAPM_CROWDSEC_OFF=1`. Zwei Wege, auf denen nichts kaputtgeht:
+
+- Ein Update nur des Abbilds (Seite „Updates“) ändert `docker-compose.yml`
+  nicht. Die alte Datei reicht `HAPM_COMPOSE_PROFILES` nicht durch; fehlt die
+  Variable ganz, gilt in `crowdsecInStack()` die alte Regel (dabei, außer
+  `HAPM_CROWDSEC_OFF` ist gesetzt).
+- `install.sh` holt die neue Datei. Steht in `.env` noch keine Zeile
+  `COMPOSE_PROFILES` und läuft `hapm-crowdsec`, schreibt es
+  `COMPOSE_PROFILES=crowdsec`: sonst fragte HAProxy bei Zielen mit CrowdSec
+  einen Bouncer, den es nicht mehr gibt. `HAPM_CROWDSEC_OFF=1` wird zu „nicht
+  dabei“ und verschwindet aus `.env`. Danach steht `COMPOSE_PROFILES=` immer in
+  `.env`, auch leer: an ihr erkennt das Skript, dass die Übernahme schon war.
 
 Zuerst stand dort `scale: ${HAPM_CROWDSEC:-1}`. Mit `0` legte Compose zwar
 keine Container an, holte die Abbilder aber bei `pull` und `up` trotzdem, und
 ein nicht erreichbares Abbild (Firmennetz) ließ `docker compose up -d` ganz
-scheitern. Ein gewöhnliches Profil (`profiles: [crowdsec]`) hätte die Vorgabe
-umgedreht: ohne `COMPOSE_PROFILES` in `.env` gäbe es CrowdSec nie.
+scheitern.
 
 Ein Container aus der Zeit davor bleibt beim Abwählen stehen: Compose räumt
 Dienste, die es nicht sieht, nicht weg. `install.sh` entfernt ihn dann
 ausdrücklich (`docker compose rm -sf crowdsec crowdsec-bouncer`).
 
-`install.sh --no-crowdsec` (oder `HAPM_CROWDSEC=0` in der Umgebung) schreibt
-`HAPM_CROWDSEC_OFF=1` in `.env`, `--crowdsec` nimmt die Zeile wieder heraus.
-Eine Zeile `HAPM_CROWDSEC=…` aus der ersten Fassung des Skripts wird dabei
-übernommen und entfernt.
+`install.sh --crowdsec` (oder `HAPM_CROWDSEC=1` in der Umgebung) nimmt
+`crowdsec` in `COMPOSE_PROFILES` auf, `--no-crowdsec` (`HAPM_CROWDSEC=0`) nimmt
+es heraus. Andere Profile in der Zeile bleiben.
 
 **Variablen**, alle mit Vorgabe:
 
 | Variable | Vorgabe | Wofür |
 |---|---|---|
-| `HAPM_CROWDSEC_OFF` | leer | `1`: der Stack bringt CrowdSec nicht mit. Compose (Profil) und HAPM lesen sie |
+| `COMPOSE_PROFILES` | leer | `crowdsec`: der Stack bringt CrowdSec mit. Compose liest sie, HAPM als `HAPM_COMPOSE_PROFILES` |
 | `HAPM_SPOA_PORT` | `7423` | Port des Bouncers auf `127.0.0.1` des Servers. Compose veröffentlicht ihn dort, HAPM schreibt ihn in `backend hapm_crowdsec_spoa` |
 | `HAPM_CROWDSEC_CONTAINER` | `hapm-crowdsec` | Name des Containers, in dem `cscli` läuft |
 | `HAPM_CROWDSEC_BOUNCER_CONTAINER` | `hapm-crowdsec-bouncer` | Name des Bouncers, für Log und Updates |
@@ -552,21 +571,19 @@ Die Oberfläche zeigt solange 0 und sagt das hinter dem „i" an der Zahl. Mit
 
 ## Nachrüsten
 
-Eine Installation von vor CrowdSec hat eine `docker-compose.yml` ohne die beiden
-Dienste und ohne den Ordner `/crowdsec` in HAPM. HAPM erkennt das am fehlenden
-Ordner (`crowdsecInstalled()` in `lib/crowdsec/paths.ts`) und blendet CrowdSec
-aus wie bei einer abgewählten Installation: kein Eintrag in der Seitenleiste,
+Ohne das Profil `crowdsec`, oder mit einer `docker-compose.yml` von vor
+CrowdSec (ohne die beiden Dienste und ohne den Ordner `/crowdsec` in HAPM),
+blendet HAPM CrowdSec aus (`crowdsecInstalled()` in `lib/crowdsec/paths.ts`): kein Eintrag in der Seitenleiste,
 kein Reiter unter Logs und Statistik, kein Schalter im Ziel-Dialog, kein
 Bereich in der Übersicht, keine Updates dafür. Die Seite selbst (direkt
-aufgerufen) nennt den Befehl zum Nachrüsten: `install.sh` erneut ausführen, es
-holt die neue `docker-compose.yml` und startet mit. Über „Updates" geht das
+aufgerufen) nennt den Befehl zum Nachrüsten: `install.sh --crowdsec`, es holt
+die neue `docker-compose.yml` und startet mit. Über „Updates" geht das
 nicht: das tauscht nur Abbilder bestehender Container und behält deren
 Einrichtung (`recreateBody`), ein neuer Container oder ein neuer Ordner kommt so
 nicht dazu.
 
-Abgewählt (`HAPM_CROWDSEC_OFF=1`) sieht für die Oberfläche genauso aus; die
-Seite nennt dann `install.sh --crowdsec`. Ein Ziel, das die Zeilen von früher
-noch trägt, zeigt seinen Schalter weiter, damit es sie loswerden kann.
+Ein Ziel, das die Zeilen von früher noch trägt, zeigt seinen Schalter weiter,
+damit es sie loswerden kann.
 
 ## Abschalten
 
@@ -623,18 +640,15 @@ CrowdSec, und `backend hapm_crowdsec_spoa` verschwindet mit.
 **Aus dem Stack:**
 
 ```bash
-cd /opt/hapm
-echo "HAPM_CROWDSEC_OFF=1" >> .env
-docker compose rm -sf crowdsec crowdsec-bouncer
-docker compose up -d
+sh /opt/hapm/install.sh --no-crowdsec
 ```
 
-Oder `sh install.sh --no-crowdsec`, das erledigt beides. Schalten Sie CrowdSec
+Von Hand: `crowdsec` aus `COMPOSE_PROFILES` in `.env` nehmen, dann
+`docker compose rm -sf crowdsec crowdsec-bouncer` und `docker compose up -d`. Schalten Sie CrowdSec
 vorher in der Oberfläche überall aus: steht der Block noch in `haproxy.cfg`,
 läuft HAProxy weiter (fail-open), wartet aber bei jeder Anfrage auf einen
 Bouncer, den es nicht gibt. Der Ordner `crowdsec/` bleibt liegen. Wieder
-einschalten: `HAPM_CROWDSEC_OFF` aus `.env` entfernen (oder `--crowdsec`) und
-`docker compose up -d`.
+einschalten: `sh install.sh --crowdsec`.
 
 ## Prüfen
 

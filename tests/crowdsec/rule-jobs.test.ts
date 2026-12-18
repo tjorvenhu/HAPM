@@ -108,7 +108,7 @@ const HTTP_DOS = 'crowdsecurity/http-dos';
 // `crowdsecInstalled()` fragt nach dem Ordner.
 const dir = mkdtempSync(join(tmpdir(), 'hapm-crowdsec-'));
 process.env.HAPM_CROWDSEC_DIR = dir;
-delete process.env.HAPM_CROWDSEC_OFF;
+process.env.HAPM_COMPOSE_PROFILES = 'crowdsec';
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -375,11 +375,11 @@ describe('changeRules', () => {
     expect(() => queueRuleChange({ crs: 'detect' }, actor)).toThrow('Erwartet wird crs: off oder block.');
     await expect(changeRules({}, actor)).rejects.toThrow('Was soll sich ändern?');
 
-    process.env.HAPM_CROWDSEC_OFF = '1';
+    process.env.HAPM_COMPOSE_PROFILES = '';
     try {
       expect(() => queueRuleChange({ upgrade: true }, actor)).toThrow(expect.objectContaining({ status: 503 }));
     } finally {
-      delete process.env.HAPM_CROWDSEC_OFF;
+      process.env.HAPM_COMPOSE_PROFILES = 'crowdsec';
     }
     expect(ruleRunActive()).toBe(false);
     expect(world.calls).toEqual([]);

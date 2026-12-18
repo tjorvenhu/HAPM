@@ -15,6 +15,7 @@ import { suggestPassword } from '@/components/suggestPassword';
 import Select from '@/components/Select';
 import { InfoHint } from '@/ui/primitives/InfoHint';
 import BrandLogo from '@/components/BrandLogo';
+import ExperimentalBadge from '@/components/crowdsec/ExperimentalBadge';
 import AppLogo from '@/components/crowdsec/AppLogo';
 import { APP_RULES, appLogo } from '@/lib/crowdsec/apps';
 import {
@@ -2176,6 +2177,7 @@ export default function ServiceFormModal({
                         <div className="form-section-title">
                           <BrandLogo brand="crowdsec" />
                           {t('CrowdSec (WAF)')}
+                          <ExperimentalBadge />
                         </div>
                         <InfoHint
                           text={t(
@@ -2185,7 +2187,7 @@ export default function ServiceFormModal({
                       </div>
                       <div className="form-section-sub">
                         {!selectedProxy?.crowdsecInStack
-                          ? t('CrowdSec ist bei dieser Installation abgeschaltet.')
+                          ? t('CrowdSec ist auf diesem Server nicht installiert.')
                           : selectedProxy.crowdsecGlobal && !crowdsec
                             ? t('Gilt schon für alle Ziele.')
                             : selectedProxy.crowdsecGlobal

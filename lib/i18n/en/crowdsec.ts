@@ -39,13 +39,7 @@ export const crowdsec: Readonly<Record<string, string>> = {
   'Danach prüft CrowdSec nur noch Ziele mit eigenem Schalter.': 'CrowdSec then only checks targets with their own switch.',
   Einschalten: 'Turn on',
   Ausschalten: 'Turn off',
-  'CrowdSec ist bei dieser Installation abgeschaltet': 'CrowdSec is turned off for this installation',
-  'Bei der Installation wurde CrowdSec abgewählt. Einschalten: die Zeile HAPM_CROWDSEC_OFF in der Datei .env neben docker-compose.yml entfernen und docker compose up -d ausführen, oder install.sh mit --crowdsec erneut starten.':
-    'CrowdSec was deselected at installation. To turn it on, remove the HAPM_CROWDSEC_OFF line from the .env file next to docker-compose.yml and run docker compose up -d, or run install.sh again with --crowdsec.',
   'CrowdSec läuft nicht vollständig.': 'CrowdSec is not fully running.',
-  'CrowdSec ist auf diesem Server noch nicht eingerichtet': 'CrowdSec is not set up on this server yet',
-  'Die Installation stammt von vor CrowdSec: ihre docker-compose.yml kennt die beiden Container noch nicht. Nachrüsten mit dem Installationsskript, es holt die neue Datei und startet CrowdSec mit. Daten und Einstellungen bleiben.':
-    'This installation predates CrowdSec: its docker-compose.yml does not know the two containers yet. Add it with the install script, which fetches the new file and starts CrowdSec as well. Data and settings stay.',
   'Solange CrowdSec oder der Bouncer fehlt, gehen alle Anfragen ungeprüft durch. Mehr sagt der Reiter „CrowdSec“ unter Logs.':
     'While CrowdSec or the bouncer is missing, all requests pass unchecked. More in the "CrowdSec" tab under Logs.',
   'Alle Ziele prüfen': 'Check all targets',
@@ -369,7 +363,6 @@ export const crowdsec: Readonly<Record<string, string>> = {
   'CrowdSec-Ereignisse dieses Ziels': 'CrowdSec events of this target',
   'CrowdSec prüft jede Anfrage an dieses Ziel: bekannte Angriffe (WAF) und Adressen, die gesperrt sind. Abgelehnt wird mit 403. Antwortet CrowdSec nicht, gehen Anfragen durch. Sperren und Freigaben stehen unter Reverse-Proxy, CrowdSec.':
     'CrowdSec checks every request to this target: known attacks (WAF) and banned addresses. Rejections use 403. If CrowdSec does not respond, requests go through. Bans and allowlist are under Reverse proxy, CrowdSec.',
-  'CrowdSec ist bei dieser Installation abgeschaltet.': 'CrowdSec is turned off for this installation.',
   'Gilt schon für alle Ziele.': 'Already applies to all targets.',
   'Gilt schon für alle Ziele. Der eigene Schalter ist überflüssig.':
     "Already applies to all targets. This target's own switch is redundant.",
@@ -378,9 +371,15 @@ export const crowdsec: Readonly<Record<string, string>> = {
 
   // Assistent und Einrichtung
   'CrowdSec (WAF) für alle Ziele einschalten': 'Turn on CrowdSec (WAF) for all targets',
-  'Empfohlen für einen Server im Internet. CrowdSec prüft jede Anfrage auf bekannte Angriffe und sperrt Adressen, die scannen oder Passwörter raten. Abgelehnt wird mit 403. Später unter Reverse-Proxy, CrowdSec zu ändern, auch je Ziel.':
-    'Recommended for a server on the internet. CrowdSec checks every request for known attacks and bans addresses that scan or guess passwords. Rejections use 403. Can be changed later under Reverse proxy, CrowdSec, also per target.',
   'CrowdSec für alle Ziele einschalten': 'Turn on CrowdSec for all targets',
+  'CrowdSec prüft jede Anfrage auf bekannte Angriffe und sperrt Adressen, die scannen oder Passwörter raten. Abgelehnt wird mit 403. CrowdSec ist experimentell: auch echte Benutzer können gesperrt werden. Später unter Reverse-Proxy, CrowdSec zu ändern, auch je Ziel.':
+    'CrowdSec checks every request for known attacks and bans addresses that scan or guess passwords. Rejections use 403. CrowdSec is experimental: real users can be banned too. Can be changed later under Reverse proxy, CrowdSec, also per target.',
+  'Experimentell': 'Experimental',
+  'Noch nicht ausgereift. Echte Benutzer können fälschlich gesperrt werden.': 'Not mature yet. Real users can be banned by mistake.',
+  'CrowdSec ist auf diesem Server nicht installiert': 'CrowdSec is not installed on this server',
+  'CrowdSec ist auf diesem Server nicht installiert.': 'CrowdSec is not installed on this server.',
+  'CrowdSec ist experimentell und gehört nicht zur Grundinstallation. Dazunehmen mit dem Installationsskript: es holt die neue docker-compose.yml und startet CrowdSec mit. Daten und Einstellungen bleiben.':
+    'CrowdSec is experimental and not part of the base installation. Add it with the install script: it fetches the new docker-compose.yml and starts CrowdSec along. Data and settings are kept.',
   'Ist schon eingeschaltet.': 'Already turned on.',
   'Eingeschaltet. Sperren und Freigaben stehen unter Reverse-Proxy, CrowdSec.': 'Turned on. Bans and allowlist are under Reverse proxy, CrowdSec.',
   'Der Ordner für CrowdSec ist nicht eingebunden.': 'The CrowdSec folder is not mounted.',

@@ -8,7 +8,7 @@
 ### HAProxy with a web interface. One server, one command, done.
 
 Create domains, certificates and redirects in your browser.<br>
-HAPM sets up HAProxy, Let's Encrypt, the base configuration and CrowdSec as a WAF by itself.
+HAPM sets up HAProxy, Let's Encrypt and the base configuration by itself, CrowdSec as a WAF on request.
 
 [![Build](https://github.com/tjorvenhu/HAPM/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/tjorvenhu/HAPM/actions/workflows/image.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -113,7 +113,7 @@ has HAProxy check it, reloads and fetches the certificates.
 <td valign="top">
 
 **Protection and appearance**
-- WAF with CrowdSec: for all targets or single ones, attacks are rejected with 403
+- WAF with CrowdSec (experimental, on request): for all targets or single ones, attacks are rejected with 403
 - Ban and allow addresses, events per target, OWASP rules if you want them
 - Block addresses, countries and too many requests (access protection)
 - Allow domains only for specific IP addresses
@@ -191,9 +191,9 @@ connections and on traffic.
 | CrowdSec bouncer | about 10 MB | | yes |
 | **Total** | | **about 250 MB** | **about 390 MB** |
 
-- **Without CrowdSec** (`--no-crowdsec` at install time): about 250 MB. A
+- **Without CrowdSec** (the default): about 250 MB. A
   server with 1 GB is enough, operating system and Docker included.
-- **With CrowdSec** (the default): about 390 MB, roughly 140 MB more. A server
+- **With CrowdSec** (`--crowdsec` at install time): about 390 MB, roughly 140 MB more. A server
   with 2 GB is the comfortable size. Both containers run and hold their memory
   even while CrowdSec checks no target yet. Switched off in the web interface
   ("Switch off CrowdSec") they are stopped and use nothing.
@@ -253,7 +253,7 @@ services:
       HOSTNAME: ${HAPM_BIND:-0.0.0.0}
       TZ: ${TZ:-Europe/Berlin}
       HAPM_ACME_SERVER: ${HAPM_ACME_SERVER:-letsencrypt}
-      HAPM_CROWDSEC_OFF: ${HAPM_CROWDSEC_OFF:-}
+      HAPM_COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       HAPM_SPOA_PORT: ${HAPM_SPOA_PORT:-7423}
     depends_on:
       postgres:
@@ -317,7 +317,7 @@ services:
     image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.3}
     container_name: hapm-crowdsec
     restart: unless-stopped
-    profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
+    profiles: [crowdsec]
     environment:
       TZ: ${TZ:-Europe/Berlin}
       COLLECTIONS: crowdsecurity/haproxy crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
@@ -339,7 +339,7 @@ services:
     image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:v0.3.1}
     container_name: hapm-crowdsec-bouncer
     restart: unless-stopped
-    profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
+    profiles: [crowdsec]
     depends_on:
       - crowdsec
     ports:
@@ -370,15 +370,15 @@ All values are listed under [Configuration](#configuration).
 docker compose up -d
 ```
 
-On the first start, Docker pulls five images and HAPM sets up HAProxy. This
+On the first start, Docker pulls three images and HAPM sets up HAProxy. This
 takes about a minute. To check that everything runs:
 
 ```bash
 docker compose ps
 ```
 
-All containers should show `running`, and `hapm` also `healthy`. That is five
-containers, three without CrowdSec.
+All containers should show `running`, and `hapm` also `healthy`. That is three
+containers, five with CrowdSec.
 
 **6. Open it in your browser:** `http://<server-ip>:7080`. Continue with
 [First steps](#first-steps).
@@ -411,8 +411,8 @@ updates HAPM without touching data or settings.
 | `--image IMAGE` | `HAPM_IMAGE` | `ghcr.io/tjorvenhu/hapm:latest` | A different HAPM image |
 | `--force` | `HAPM_FORCE=1` | | Start even if port 80 or 443 is in use |
 | `--yes` | `HAPM_YES=1` | | Do not ask, use the defaults |
-| `--no-crowdsec` | `HAPM_CROWDSEC=0` | | Install without CrowdSec: no images, no containers, see [CrowdSec (WAF)](#crowdsec-waf) |
-| `--crowdsec` | | | Add CrowdSec back to the stack |
+| `--crowdsec` | `HAPM_CROWDSEC=1` | | Also install CrowdSec (experimental), see [CrowdSec (WAF)](#crowdsec-waf) |
+| `--no-crowdsec` | `HAPM_CROWDSEC=0` | | Remove CrowdSec from the stack again |
 | `--uninstall` | | | Remove HAPM again, see [Uninstall](#uninstall) |
 
 Example with options:
@@ -510,7 +510,7 @@ After a change: `docker compose up -d`.
 | `HAPM_ACME_SERVER` | `letsencrypt` | Default certificate authority: `letsencrypt`, `letsencrypt_test`, `zerossl` or the URL of an ACME directory. An ACME server set under "General" takes precedence |
 | `HAPROXY_IMAGE` | `haproxy:3.4.9` | HAProxy image. HAPM never replaces an image from another repository |
 | `HAPM_IMAGE` | `ghcr.io/tjorvenhu/hapm:latest` | HAPM image |
-| `HAPM_CROWDSEC_OFF` | empty | `1`: CrowdSec is not part of the stack, Compose neither pulls its images nor creates containers. See [CrowdSec (WAF)](#crowdsec-waf) |
+| `COMPOSE_PROFILES` | empty | `crowdsec`: CrowdSec is part of the stack. Without it, Compose neither pulls its images nor creates containers. See [CrowdSec (WAF)](#crowdsec-waf) |
 | `HAPM_SPOA_PORT` | `7423` | Port on which HAProxy reaches the CrowdSec bouncer. Only on `127.0.0.1` |
 
 Everything else is configured in the web interface, under "General" and
@@ -518,17 +518,31 @@ Everything else is configured in the web interface, under "General" and
 
 ## CrowdSec (WAF)
 
-<img src="public/brands/crowdsec.png" alt="" width="16" height="16"> HAPM ships with [CrowdSec](https://www.crowdsec.net). It checks requests
+<img src="public/brands/crowdsec.png" alt="" width="16" height="16"> HAPM can bring [CrowdSec](https://www.crowdsec.net) along. It checks requests
 before HAProxy passes them to a target and rejects attacks with 403: known
 vulnerabilities, suspicious paths such as `/.env`, and optionally the OWASP
 rules. From the HAProxy log it detects addresses that probe your sites and
 blocks them.
 
-**After installation, CrowdSec checks nothing.** The containers run, but
-requests only go to CrowdSec once you switch it on in the web interface: under
-"Reverse proxy, CrowdSec" for all targets, or with the "CrowdSec (WAF)" switch
-in the dialog of a target. If you choose "Reachable from the internet" in the
-setup wizard, it suggests switching it on for all targets.
+> [!WARNING]
+> **CrowdSec is experimental in HAPM.** It can ban real users by mistake, for
+> example when an application makes many requests in a short time. It is
+> therefore not part of the base installation and only installed on request.
+
+**Install it along:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tjorvenhu/HAPM/main/install.sh | sh -s -- --crowdsec
+```
+
+On an existing installation: `sh /opt/hapm/install.sh --crowdsec`. The script
+writes `COMPOSE_PROFILES=crowdsec` to `.env` and starts the two containers
+along. With options 1 and 3: `COMPOSE_PROFILES=crowdsec` in `.env` or in the
+variables of the stack, then `docker compose up -d`.
+
+**Even then CrowdSec checks nothing at first.** Requests only go to it once you
+switch it on in the web interface: under "Reverse proxy, CrowdSec" for all
+targets, or with the "CrowdSec (WAF)" switch in the dialog of a target.
 
 The web interface shows blocks, events per target and statistics. You can block
 or allow addresses by hand and add rule sets, for example for WordPress.
@@ -549,39 +563,12 @@ or allow addresses by hand and add rule sets, for example for WordPress.
 > is how CrowdSec itself behaves. How to turn it off is described in
 > [`docs/crowdsec.md`](docs/crowdsec.md) (German).
 
-### Adding CrowdSec later
+### Existing installations with CrowdSec
 
-If you installed HAPM before CrowdSec, your `docker-compose.yml` lacks the two
-containers. The web interface then hides CrowdSec. To add it:
-
-```bash
-sh /opt/hapm/install.sh
-```
-
-The script fetches the new `docker-compose.yml`, keeps `.env` and all data as
-they are, and restarts the containers, now with CrowdSec. Without the script,
-with option 1:
-
-```bash
-cd /opt/hapm
-curl -fsSLO https://raw.githubusercontent.com/tjorvenhu/HAPM/main/docker-compose.yml
-docker compose pull && docker compose up -d
-```
-
-Afterwards CrowdSec is under "Reverse proxy, CrowdSec" and checks nothing until
-you switch it on. With Portainer or Dockge (option 3): paste the content of the
-new `docker-compose.yml` into the stack and redeploy.
-
-**Install without CrowdSec:**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/tjorvenhu/HAPM/main/install.sh | sh -s -- --no-crowdsec
-```
-
-The script writes `HAPM_CROWDSEC_OFF=1` to `.env`. Docker Compose then does not
-see the two services at all: it neither pulls their images nor starts
-containers. With options 1 and 3: `HAPM_CROWDSEC_OFF=1` in `.env` or in the
-variables of the stack, before the first start.
+Until CrowdSec became experimental, it was part of the stack by default. If it
+runs on a server, `install.sh` keeps it on its next run and writes
+`COMPOSE_PROFILES=crowdsec` to `.env`. An update through the web interface
+alone does not touch `docker-compose.yml`, everything stays as it was.
 
 **Switch it off in the web interface:** "Switch off CrowdSec" at the top of
 the CrowdSec page removes it from every target, stops both containers and hides
@@ -589,17 +576,9 @@ CrowdSec everywhere. Bans, allowlist and rules stay stored. Switch it on again
 under System, General, tab "CrowdSec".
 
 **Remove it entirely later:** switch it off in the web interface, then
-
-```bash
-cd /opt/hapm
-echo "HAPM_CROWDSEC_OFF=1" >> .env
-docker compose rm -sf crowdsec crowdsec-bouncer
-docker compose up -d
-```
-
-Or `sh install.sh --no-crowdsec`, which does both. To add it back:
-`sh install.sh --crowdsec`, or delete the line from `.env` and run
-`docker compose up -d`.
+`sh /opt/hapm/install.sh --no-crowdsec`. This takes `crowdsec` out of
+`COMPOSE_PROFILES` in `.env` and removes both containers. To add it back:
+`sh install.sh --crowdsec`.
 Details on architecture, limits and troubleshooting are in
 [`docs/crowdsec.md`](docs/crowdsec.md) (German).
 
@@ -633,7 +612,7 @@ to copy. Details in [`docs/mcp.md`](docs/mcp.md) (German).
 
 ## Architecture
 
-Three containers, two more for CrowdSec, and one folder for the data:
+Three containers, two more for CrowdSec on request, and one folder for the data:
 
 ```mermaid
 flowchart LR
@@ -664,7 +643,7 @@ flowchart LR
 | `hapm` | The web interface. Writes `haproxy.cfg`, fetches certificates with acme.sh, collects statistics |
 | `hapm-haproxy` | The official HAProxy image. Accepts traffic on ports 80 and 443 |
 | `hapm-postgres` | The database: accounts, settings, history. No network, reachable only through a Unix socket |
-| `hapm-crowdsec` | CrowdSec: WAF, reads the HAProxy log, keeps blocks and allowlist. Can be switched off |
+| `hapm-crowdsec` | CrowdSec (experimental, on request): WAF, reads the HAProxy log, keeps blocks and allowlist |
 | `hapm-crowdsec-bouncer` | Takes the questions from HAProxy and passes them to CrowdSec. Not reachable from outside |
 
 <details>
@@ -703,7 +682,7 @@ those containers. A newer version installed by hand stays as well.
 
 **An older installation does not get new containers** (such as CrowdSec)
 through the Updates page: it only swaps images of existing containers. Run the
-install script again instead, see [Adding CrowdSec later](#adding-crowdsec-later).
+install script again instead, for CrowdSec with `--crowdsec`, see [CrowdSec (WAF)](#crowdsec-waf).
 
 Manually:
 
