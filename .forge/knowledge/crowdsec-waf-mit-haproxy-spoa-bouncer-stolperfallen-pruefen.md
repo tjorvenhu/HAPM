@@ -1,8 +1,8 @@
 ---
 title: "CrowdSec (WAF) mit HAProxy: SPOA-Bouncer, Stolperfallen, Prüfen mit Docker"
-summary: "Was bei CrowdSec (SPOA-Bouncer, AppSec/OWASP, HTTP/2 und 3, Updates von CrowdSec, Whitelists, Anwendungen je Ziel) erst gegen echte Container auffiel, Prüfen mit Wegwerf-Containern, Massen-403 und falsche Sperren untersuchen (auch Folgesperren). Vor Änderungen an lib/crowdsec lesen."
+summary: "Was bei CrowdSec (SPOA-Bouncer, AppSec/OWASP, HTTP/2 und 3, Updates von CrowdSec, Whitelists, Anwendungen je Ziel, feste Ausnahmen) erst gegen echte Container auffiel, Prüfen mit Wegwerf-Containern, Massen-403 und falsche Sperren untersuchen (auch Folgesperren). Vor Änderungen an lib/crowdsec lesen."
 tags: ["crowdsec","stolperfalle","haproxy","docker","tests"]
-updated: "2026-12-18T14:07:30.248Z"
+updated: "2026-12-18T14:30:02.823Z"
 ---
 
 # CrowdSec (WAF) mit HAProxy: Stolperfallen
@@ -19,30 +19,31 @@ Aufbau und Entscheidungen stehen in `docs/crowdsec.md`. Hier nur, was erst gegen
 ## Falsche Sperre eines echten Benutzers untersuchen
 
 1. `list_crowdsec_alerts` (ohne Filter, alle Alarme der Adresse): Szenario, Zahl, Pfade (ohne Schema und Host), `targetBackend`.
-2. **Reihenfolge prüfen: Folgesperre.** Nach einer Sperre antwortet HAProxy der Adresse mit 403 (`public_https/<NOSRV>`, `PR--`). Diese Zeilen zählt `http-probing` als „Seiten, die es nicht gibt“ und sperrt Sekunden später noch einmal, mit `targetBackend` = Frontend (`public_https`). Der Grund, den der Benutzer sieht, ist dann der zweite, nicht der Auslöser. Den ersten Alarm der Adresse suchen. Im Parser: `evt.Parsed.server_name == '<NOSRV>'`, `evt.Parsed.termination_state` `PR--`, `evt.Parsed.backend_name` = Frontendname (geprüft mit 1.8.3). Eine Whitelist dafür gibt es (Stand Dez. 2026) nicht, sie würde auch Sperren nach Pfad und Adresse aus den Szenarien nehmen.
+2. **Reihenfolge prüfen: Folgesperre.** Nach einer Sperre antwortet HAProxy der Adresse mit 403 (`public_https/<NOSRV>`, `PR--`). Diese Zeilen zählt `http-probing` als „Seiten, die es nicht gibt“ und sperrt Sekunden später noch einmal, mit `targetBackend` = Frontend (`public_https`). Der Grund, den der Benutzer sieht, ist dann der zweite, nicht der Auslöser. Den ersten Alarm der Adresse suchen. Im Parser: `evt.Parsed.server_name == '<NOSRV>'`, `evt.Parsed.termination_state` `PR--`, `evt.Parsed.backend_name` = Frontendname (geprüft mit 1.8.3). Eine Whitelist dafür gibt es (Stand Dez. 2026) bewusst nicht: sie nähme auch Treffer auf gesperrte Pfade und Adressen aus den Szenarien.
 3. `get_haproxy_log` mit query IP und filter 4xx: Status und Termination (`CD--` = Client hat abgebrochen).
 4. `get_service`: steht `app` am Ziel? Ohne `app` gilt keine Ausnahme je Anwendung.
-5. Deckt die Regel in `APP_RULES` Methode, Status und Pfad ab? Prüfen mit `cscli explain` (siehe unten).
+5. Deckt die Regel in `APP_RULES` bzw. `GLOBAL_RULES` Methode, Status und Pfad ab? Prüfen mit `cscli explain` (siehe unten).
 
-Fälle Dezember 2026: Immich-App, 80 Vorschaubilder mit 400 in drei Sekunden (`app` fehlte, 400 fehlte in der Regel). NetPulse (Next.js): Prefetch `?_rsc=` aus einer Liste, 49 Abrufe in 4 s → `http-crawl-non_statics`, danach Folgesperre über `http-probing`; Anwendung `nextjs` in `APP_RULES`. HAPM selbst macht ebenfalls viele `_rsc`-Abrufe.
+Fälle Dezember 2026: Immich-App, 80 Vorschaubilder mit 400 in drei Sekunden (`app` fehlte, 400 fehlte in der Regel). NetPulse (Next.js): Prefetch `?_rsc=` aus einer Liste, 49 Abrufe in 4 s → `http-crawl-non_statics`, danach Folgesperre über `http-probing`; gelöst als feste Ausnahme für alle Ziele (`GLOBAL_RULES`, `hapm-allowlist.yaml`), nicht als Anwendung. HAPM selbst macht ebenfalls viele `_rsc`-Abrufe.
 
 ## Prüfen
 
-`pnpm crowdsec:verify` (`scripts/verify-crowdsec.ts`), etwa 5 Minuten, aus Git Bash, Docker Desktop muss laufen (unter Windows ggf. erst `Docker Desktop.exe` starten, ~1 min). Andere Fassung: `HAPM_VERIFY_CROWDSEC_IMAGE=…`, `HAPM_VERIFY_BOUNCER_IMAGE=…`.
+`pnpm crowdsec:verify` (`scripts/verify-crowdsec.ts`), etwa 5 Minuten, aus Git Bash, Docker Desktop muss laufen (unter Windows ggf. erst `Docker Desktop.exe` starten, ~1 min). Andere Fassung: `HAPM_VERIFY_CROWDSEC_IMAGE=…`, `HAPM_VERIFY_BOUNCER_IMAGE=…`. Prüft auch die festen Ausnahmen (60 Prefetch-Zeilen ins Log, Gegenprobe ohne `_rsc` muss Crawler-Alarm geben). `waitFor` meldet nur Fehlschläge.
 - curl mit HTTP/3 gibt es nur in `debian:trixie-slim`; `curlimages/curl` und Alpine haben kein HTTP3. curl aus Git Bash kann nicht einmal h2.
 - Jede Anfrage prüft `%{http_version}`: sonst weicht curl still aus. Die 403-Seiten von HAPM antworten mit `HTTP/1.0`.
 - Alarme landen mit Verzögerung: vor „keine neuen Alarme“ ein paar Sekunden warten.
 - Gegenprobe: den Fehler kurz wieder einbauen, Skript muss rot werden, dann `git checkout -- <datei>`.
 
-**Whitelist einer Anwendung gegen echte Logzeile prüfen (geht in ~2 min):**
+**Whitelist gegen echte Logzeile prüfen (geht in ~2 min):**
 ```
 pnpm exec tsx -e "import {APP_RULES,renderAppWhitelist} from './lib/crowdsec/apps'; process.stdout.write(renderAppWhitelist(APP_RULES.find(a=>a.id==='<id>')!, ['<backend>']))" > "$W/hapm-app-<id>.yaml"
+# feste Ausnahmen: renderGlobalWhitelist() nach hapm-allowlist.yaml
 docker run -d --name hapm-csprobe-x -e CROWDSEC_BYPASS_DB_VOLUME_CHECK=true -e COLLECTIONS=crowdsecurity/haproxy crowdsecurity/crowdsec:v1.8.3
 # warten bis `cscli parsers list -o raw | grep haproxy-logs`, dann:
-MSYS_NO_PATHCONV=1 docker cp "$(cygpath -w $W/hapm-app-<id>.yaml)" hapm-csprobe-x:/etc/crowdsec/parsers/s02-enrich/ ; docker restart hapm-csprobe-x
+MSYS_NO_PATHCONV=1 docker cp "$(cygpath -w $W/<datei>.yaml)" hapm-csprobe-x:/etc/crowdsec/parsers/s02-enrich/ ; docker restart hapm-csprobe-x
 MSYS_NO_PATHCONV=1 docker exec hapm-csprobe-x cscli explain --type haproxy --log 'Dec 18 14:00:35 host haproxy[8]: <Zeile aus get_haproxy_log .text>'
 ```
-Erwartet „ignored by whitelist (HAPM: <id>)“; `-v` zeigt alle `evt.Parsed.*`. **Öffentliche IP in der Zeile verwenden:** private Adressen nimmt schon `crowdsecurity/whitelists` aus. `MSYS_NO_PATHCONV=1` auch bei `docker exec … ls /etc/…`, sonst macht Git Bash einen Windows-Pfad daraus.
+Erwartet „ignored by whitelist (HAPM: …)“; `-v` zeigt alle `evt.Parsed.*`. **Öffentliche IP in der Zeile verwenden:** private Adressen nimmt schon `crowdsecurity/whitelists` aus. `MSYS_NO_PATHCONV=1` auch bei `docker exec … ls /etc/…`, sonst macht Git Bash einen Windows-Pfad daraus.
 
 **Zwei Versionen der WAF nebeneinander (ohne HAProxy):** `docker run … -p 17431:7422 -e CROWDSEC_BYPASS_DB_VOLUME_CHECK=true -e BOUNCER_KEY_probe=<schlüssel> -e COLLECTIONS="crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules" crowdsecurity/crowdsec:<tag>`.
 - Sammlungen über `COLLECTIONS`, nicht per `cscli` nachträglich: nennt `acquis.d` eine appsec-config, die es noch nicht gibt, hängt CrowdSec in einer Neustart-Schleife.
@@ -60,14 +61,15 @@ Erwartet „ignored by whitelist (HAPM: <id>)“; `-v` zeigt alle `evt.Parsed.*`
 - Ohne Browser-Kopfzeilen zählt CRS schon Punkte: Proben mit Browser-Kopfzeilen schicken.
 - CRS-Regeln lassen sich per Hook nicht abschalten, Einstellungen gehen über Plugin-Dateien.
 
-## Anwendungen je Ziel (`lib/crowdsec/apps.ts`)
+## Anwendungen je Ziel und feste Ausnahmen (`lib/crowdsec/apps.ts`)
 
 - Der HAProxy-Parser schneidet bei HTTP/2 und 3 Schema und Host ab, `evt.Meta.http_path` ist immer `/pfad?query`. Die WAF bekommt, was der Bouncer schickt (`url=pathq`).
 - OWASP-Ausnahmen je Host über `hapm-apps-config.conf` (`SecAction` aus, `SecRule REQUEST_HEADERS:Host` an).
 - Eigene Whitelists je Backend: `evt.Parsed.backend_name in [...]` in `s02-enrich`.
 - `http_path` enthält die Query: `$` braucht `(\?.*)?`. Backslashes zweimal escapen (expr, dann YAML).
+- **Eine Whitelist im Parser nimmt die Zeile aus jedem Szenario** (auch SQLi, XSS, sensitive files), nicht nur aus dem, das gestört hat. Viele Seiten beantworten angehängte Parameter mit 200. Für feste Ausnahmen aller Ziele daher: nur 200/304, nur einfache Zeichen in Pfad und Parametern, kein Pfadteil mit Punkt.
 - `http-probing` zählt 400, 403 und 404. Ausnahmen möglichst nur für beantwortete Abrufe (200/304), damit ein Scanner, der das Muster anhängt, mit 404 erkannt bleibt.
-- Neue Anwendung: Eintrag in `APP_RULES`, Englisch in `lib/i18n/en/crowdsec.ts` (Label und Hinweis), Logo 64 px nach `public/apps/<id>.png` (Quelle `homarr-labs/dashboard-icons`, `png/<name>.png`, mit sharp verkleinern), Fälle in `tests/crowdsec/apps.test.ts`, Liste in `docs/crowdsec.md`. Erst nach dem Deploy lässt sich `app` am Ziel setzen.
+- Neue Anwendung: Eintrag in `APP_RULES`, Englisch in `lib/i18n/en/crowdsec.ts` (Label und Hinweis; `tests/i18n/dictionary.test.ts` meldet auch verwaiste Einträge), Logo 64 px nach `public/apps/<id>.png` (Quelle `homarr-labs/dashboard-icons`, `png/<name>.png`, mit sharp verkleinern), Fälle in `tests/crowdsec/apps.test.ts`, Liste in `docs/crowdsec.md`. Erst nach dem Deploy lässt sich `app` am Ziel setzen.
 - Jeder Abgleich startet CrowdSec neu: `queueAppSync` reiht nur bei Änderungen ein.
 
 ## Weitere Stolperfallen
