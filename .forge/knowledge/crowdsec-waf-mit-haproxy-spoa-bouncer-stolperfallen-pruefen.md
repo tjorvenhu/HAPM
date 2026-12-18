@@ -1,8 +1,8 @@
 ---
 title: "CrowdSec (WAF) mit HAProxy: SPOA-Bouncer, Stolperfallen, Prüfen mit Docker"
-summary: "Was bei CrowdSec (SPOA-Bouncer, AppSec/OWASP, HTTP/2 und 3, Updates von CrowdSec, Whitelists, Anwendungen je Ziel, feste Ausnahmen) erst gegen echte Container auffiel, Prüfen mit Wegwerf-Containern, Massen-403 und falsche Sperren untersuchen (auch Folgesperren). Vor Änderungen an lib/crowdsec lesen."
+summary: "Was bei CrowdSec (SPOA-Bouncer, AppSec/OWASP, HTTP/2 und 3, Updates, Whitelists, Anwendungen je Ziel, feste Ausnahmen, Compose-Profil) erst gegen echte Container auffiel, Prüfen mit Wegwerf-Containern, falsche Sperren untersuchen. Vor Änderungen an lib/crowdsec lesen."
 tags: ["crowdsec","stolperfalle","haproxy","docker","tests"]
-updated: "2026-12-18T14:30:02.823Z"
+updated: "2026-12-18T16:13:36.046Z"
 ---
 
 # CrowdSec (WAF) mit HAProxy: Stolperfallen
@@ -81,12 +81,13 @@ Erwartet „ignored by whitelist (HAPM: …)“; `-v` zeigt alle `evt.Parsed.*`.
 - Der Bouncer beendet sich, wenn die lokale API beim Start nicht antwortet; `restart: unless-stopped`.
 - `filter spoe` gilt je Proxy. Kein Kommando hinter `withStdin`.
 - Zugriffszeilen der lokalen API enden bei 1.8 mit `"UA" "` (`lib/crowdsec/log-lines.ts`).
-- Abwählen: `profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]`, alte Container mit `docker compose rm -sf crowdsec crowdsec-bouncer`. Abschalten in der Oberfläche ist die Datei `hapm-disabled`.
+- Seit Dez. 2026 experimentell und nur auf Wunsch: `profiles: [crowdsec]`, eingeschaltet über `COMPOSE_PROFILES=crowdsec` in `.env`, HAPM liest es als `HAPM_COMPOSE_PROFILES` (`crowdsecInStack`). **Fehlt die Variable ganz, gilt die alte Regel** (dabei, außer `HAPM_CROWDSEC_OFF`): das trifft eine alte `docker-compose.yml`, aber auch `pnpm dev` und Tests ohne Compose. Tests setzen `HAPM_COMPOSE_PROFILES` deshalb ausdrücklich. Alte Container entfernen: `docker compose rm -sf crowdsec crowdsec-bouncer`. Abschalten in der Oberfläche ist die Datei `hapm-disabled`; `hapm-experimental` merkt, dass eine alte Installation einmal abgeschaltet hat (`retireLegacyCrowdsec`).
+- Ein Zeichen (`badge-status`) im Seitentitel erbt dessen Zeichenabstand als feste Länge und wirkt gequetscht: `.page-title .badge-status` in `ui/css/tool-vocabulary.css` setzt ihn zurück.
 - WAF-Alarme tragen die Domain (`target_fqdn`), Log-Szenarien das Backend (`target_backend`).
 
 ## Dev-Stack und lokal ansehen
 
-- Wird `hapm` neu gebaut: `up -d --force-recreate haproxy crowdsec-bouncer`. Der Dev-CrowdSec hat einen eigenen Datenordner.
+- Wird `hapm` neu gebaut: `up -d --force-recreate haproxy crowdsec-bouncer`. Der Dev-CrowdSec hat einen eigenen Datenordner. Der Dev-Stack bringt CrowdSec nur mit `COMPOSE_PROFILES=crowdsec` in der Umgebung mit (nicht mit `--profile`).
 - Anfragen durch HAProxy: `docker exec hapm-dev curl -sk --resolve hapm.invalid:443:127.0.0.1 https://hapm.invalid/.env`.
 - Echte Daten in der Seite: `HAPM_CROWDSEC_CONTAINER=hapm-dev-crowdsec`, `HAPM_CROWDSEC_BOUNCER_CONTAINER=hapm-dev-crowdsec-bouncer`, `HAPM_CROWDSEC_DIR=<Temp>` in einer vorübergehenden `.env.local`.
 - MCP der Produktion per JSON-RPC, wenn die Werkzeugliste alt ist: Kopfzeilen aus `~/.claude.json` (`mcpServers.hapm`), `initialize`, `initialized`, `tools/call`. Token nicht ausgeben.
