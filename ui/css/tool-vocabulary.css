@@ -401,8 +401,10 @@ a:hover { color: var(--accent-hover); }
 /* Die Anzahl neben der Überschrift sitzt sonst auf deren Grundlinie und damit
    optisch unten — bei 1.75rem Serifenschrift fällt das auf.
    Der Zeichenabstand der Überschrift vererbt sich als fertige Länge (-0,03em der
-   44 px, nicht der 12 px der Pille): ohne `normal` stand dort „1Dienst". */
-.page-title .section-count { vertical-align: middle; letter-spacing: normal; }
+   44 px, nicht der 12 px der Pille): ohne `normal` stand dort „1Dienst".
+   Dasselbe gilt für ein Zeichen im Titel („Experimentell"). */
+.page-title .section-count,
+.page-title .badge-status { vertical-align: middle; letter-spacing: normal; }
 
 /* Suchfeld im Seitenkopf: die Lupe sitzt im Feld, nicht daneben. */
 .page-search {

@@ -315,7 +315,8 @@ const serviceFields = {
     .optional()
     .describe(
       'true sends every request of this service through CrowdSec (WAF and IP bans, 403 on a hit). Default false. ' +
-        'Not needed when CrowdSec is on for all services (get_proxy_settings: crowdsec). Ignored with redirect.'
+        'Not needed when CrowdSec is on for all services (get_proxy_settings: crowdsec). Ignored with redirect. ' +
+        'CrowdSec is experimental and can ban real users by mistake: set true only when asked to.'
     ),
   app: z
     .string()
@@ -665,7 +666,10 @@ export const TOOLS: ToolDefinition[] = [
       crowdsec: z
         .boolean()
         .optional()
-        .describe('true sends every request of every service through CrowdSec (WAF and IP bans); false only services with their own crowdsec flag.'),
+        .describe(
+          'true sends every request of every service through CrowdSec (WAF and IP bans); false only services with their own crowdsec flag. ' +
+            'CrowdSec is experimental and can ban real users by mistake: set true only when asked to.'
+        ),
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     run: async (args, ctx) => started(await patchProxySettings(args, ctx.actor)),
@@ -841,7 +845,8 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_crowdsec',
     title: 'CrowdSec overview',
     description:
-      'State of the CrowdSec WAF: whether it is part of the stack, both containers (crowdsec, bouncer), version, local API, ' +
+      'State of the CrowdSec WAF (experimental, only part of the stack when installed with install.sh --crowdsec): ' +
+      'whether it is part of the stack, both containers (crowdsec, bouncer), version, local API, ' +
       'which services it checks (global = all services, otherwise services with their own crowdsec flag), OWASP CRS mode, ' +
       'and counts of the last 24 hours (alerts, WAF hits, active bans, community blocklist size). Null counts mean unknown.',
     input: {},

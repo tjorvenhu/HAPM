@@ -762,6 +762,9 @@ if [ ! -f .env ]; then
   note ".env angelegt."
 else
   note ".env gibt es schon und bleibt, wie sie ist."
+  # Von Hand geändert und ohne Zeilenende: was unten angehängt wird
+  # (HAPM_STORAGE, COMPOSE_PROFILES), klebte sonst an ihrer letzten Zeile.
+  [ -z "$(tail -c 1 .env)" ] || printf '\n' >>.env
   WANTED="$PORT"
   PORT="$(env_value HAPM_PORT .env)"
   PORT="${PORT:-$DEFAULT_PORT}"
