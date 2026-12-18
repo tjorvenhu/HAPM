@@ -783,12 +783,15 @@ export const TOOLS: ToolDefinition[] = [
     name: 'get_updates',
     title: 'Updates overview',
     description:
-      'Update state of the three components HAPM manages: "haproxy" (HAProxy container image), "hapm" (HAPM itself) and "acme" (acme.sh). ' +
-      'Per component: currentVersion, latestVersion, updateAvailable (null means unknown, not "up to date"), checkedAt and error. ' +
+      'Update state of HAPM and the components it ships: "hapm" follows its registry tag; "haproxy", "acme", "crowdsec" and ' +
+      '"crowdsec-bouncer" run in the version this HAPM release bundles (tested beforehand) and never follow their own releases. ' +
+      'Per component: currentVersion, latestVersion (for bundled components: the bundled version), updateAvailable ' +
+      '(for "hapm": a new image exists, null means unknown; for bundled components: it differs from the bundled version and HAPM will align it), ' +
+      'target and relation (bundled only: same, differs, newer = installed by hand and left alone, foreign = own image from .env, left alone), checkedAt and error. ' +
       'Also the recent update runs (without steps), whether one is running, and the automatic update settings. ' +
-      'check=true asks the registries and GitHub first, like "check now" in the web interface; nothing is downloaded or installed.',
+      'check=true checks first, like "check now" in the web interface; nothing is downloaded or installed.',
     input: {
-      check: z.boolean().optional().describe('Check the registries and GitHub before answering. Takes a few seconds. Default false.'),
+      check: z.boolean().optional().describe('Ask the HAPM registry and Docker before answering. Takes a few seconds. Default false.'),
     },
     annotations: { ...READ_ONLY, openWorldHint: true },
     run: async (args) => {
@@ -801,12 +804,12 @@ export const TOOLS: ToolDefinition[] = [
     name: 'start_update',
     title: 'Start update',
     description:
-      'Installs the latest version of one component. Only one update runs at a time (409 otherwise). ' +
-      '"haproxy": pulls the image, checks the existing configuration with the new version first (nothing changes if it is rejected), ' +
-      'replaces the container; the old one comes back if the new one does not start. Open connections drop. ' +
-      '"hapm": replaces the HAPM container itself. THIS MCP CONNECTION BREAKS FOR ABOUT A MINUTE; afterwards call get_update_run, ' +
-      'the new container closes the run when it starts. "acme": upgrades acme.sh inside HAPM. ' +
-      'Check get_updates first: an update without a newer image ends with "already the running image". Returns { runId }.',
+      '"hapm": installs the new HAPM image and replaces the HAPM container itself. THIS MCP CONNECTION BREAKS FOR ABOUT A MINUTE; ' +
+      'afterwards call get_update_run, the new container closes the run when it starts and then aligns the bundled components. ' +
+      'Any other component: brings it to the version bundled with this HAPM, only if get_updates shows relation "differs" (409 otherwise). ' +
+      '"haproxy" checks the existing configuration with the bundled version first (nothing changes if it is rejected) and replaces the container; ' +
+      'the old one comes back if the new one does not start. Open connections drop. "acme" reinstalls acme.sh from the HAPM image. ' +
+      'Only one update runs at a time (409 otherwise). Returns { runId }.',
     input: {
       component: z.enum(UPDATE_COMPONENTS as [string, ...string[]]).describe('"haproxy", "hapm", "acme", "crowdsec" or "crowdsec-bouncer".'),
     },
@@ -1133,11 +1136,10 @@ export const TOOLS: ToolDefinition[] = [
       acmeEmail: z.string().nullable().optional().describe('Contact address for the ACME account (Let\'s Encrypt).'),
       exposure: z.enum(EXPOSURES as [string, ...string[]]).optional().describe('"internal" or "public".'),
       autoUpdate: z
-        .array(z.enum(UPDATE_COMPONENTS as [string, ...string[]]))
+        .boolean()
         .optional()
-        .describe('Components updated automatically once a day at autoUpdateTime, e.g. ["haproxy","acme","crowdsec","crowdsec-bouncer"]. [] turns it off.'),
-      autoUpdateHaproxy: z.boolean().optional().describe('Older switch: adds HAProxy to autoUpdate or removes it.'),
-      autoUpdateTime: z.string().optional().describe('Time for automatic updates, HH:MM.'),
+        .describe('Whether HAPM updates itself once a day at autoUpdateTime. HAProxy, CrowdSec and acme.sh come with HAPM and have no switch.'),
+      autoUpdateTime: z.string().optional().describe('Time for the automatic update, HH:MM. Differing bundled components are also aligned then.'),
       mailFrom: z.string().nullable().optional().describe('Sender address of notification mails.'),
       notifyRecipients: z.array(z.string()).optional().describe('Replace the list of recipients (max 20 addresses).'),
       notifyEvents: z

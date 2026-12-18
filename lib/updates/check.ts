@@ -1,15 +1,16 @@
 /**
- * Prüfen, ob es etwas Neues gibt: für das Abbild von HAProxy, für HAPM selbst
- * und für acme.sh.
+ * Prüfen, wie es um die Bestandteile steht.
  *
- * Für die Abbilder wird der Digest des Tags in der Registry mit dem des lokalen
- * Abbilds verglichen. Geholt wird dabei nichts. Das Ergebnis steht je
- * Bestandteil in `update_state`, damit Übersicht und Seitenleiste es zeigen
- * können, ohne bei jedem Aufruf eine Registry zu fragen.
+ * Nur HAPM folgt einer Registry: der Digest seines Tags dort wird mit dem des
+ * lokalen Abbilds verglichen, geholt wird dabei nichts. HAProxy, CrowdSec, der
+ * Bouncer und acme.sh werden mit der Fassung verglichen, die HAPM mitbringt
+ * (`bundle.ts`), ohne Netz. Das Ergebnis steht je Bestandteil in
+ * `update_state`, damit Übersicht und Seitenleiste es zeigen können, ohne bei
+ * jedem Aufruf eine Registry oder Docker zu fragen.
  *
  * `updateAvailable: null` heißt unbekannt (Registry nicht erreichbar, Abbild
- * selbst gebaut) und wird auch so angezeigt. „Aktuell" steht dort nur, wenn es
- * geprüft ist.
+ * selbst gebaut, Docker nicht erreichbar) und wird auch so angezeigt.
+ * „Aktuell" steht dort nur, wenn es geprüft ist.
  *
  * `error` ist ein deutscher Text. Was keine Werte einsetzt, ist ein Schlüssel
  * (`msgid`) und wird auf der Seite übersetzt. Meldungen von Registry und
@@ -19,12 +20,21 @@
 import { createDocument, getDocument, listAll, updateDocument, NotFoundError } from '../db';
 import { msgid } from '../i18n';
 import { bouncerContainerName, crowdsecContainerName, crowdsecInstalled } from '../crowdsec/paths';
+import { cscli } from '../crowdsec/cscli';
 import { COLLECTIONS, type UpdateComponent, type UpdateState } from '../types';
-import { containerInfo, haproxyContainerName, ownContainer, registryArchitecture } from '../docker';
+import { containerInfo, engine, haproxyContainerName, ownContainer, registryArchitecture } from '../docker';
 import { remoteDetails, remoteDigest } from '../docker/registry';
-import { acmeStatus, isNewerVersion, latestAcmeVersion } from '../acme';
+import { acmeStatus } from '../acme';
 import { notify } from '../notifications';
 import { needsCheckAfterRun } from './plan';
+import {
+  bundleRelation,
+  bundledImage,
+  bundledVersion,
+  versionFromReference,
+  type BundledComponent,
+  type BundledImageComponent,
+} from './bundle';
 
 type StateData = Omit<UpdateState, '$id' | '$createdAt' | '$updatedAt'>;
 
@@ -45,9 +55,8 @@ async function previous(component: UpdateComponent): Promise<UpdateState | null>
   return getDocument<UpdateState>(COLLECTIONS.UPDATE_STATE, component).catch(() => null);
 }
 
-async function checkImage(component: Exclude<UpdateComponent, 'acme'>, container: string | null): Promise<StateData> {
-  const now = new Date().toISOString();
-  const empty: StateData = {
+function emptyState(component: UpdateComponent): StateData {
+  return {
     component,
     reference: null,
     currentVersion: null,
@@ -55,9 +64,15 @@ async function checkImage(component: Exclude<UpdateComponent, 'acme'>, container
     latestVersion: null,
     latestDigest: null,
     updateAvailable: null,
-    checkedAt: now,
+    checkedAt: new Date().toISOString(),
     error: null,
   };
+}
+
+/** HAPM selbst: der Digest des eigenen Tags in der Registry gegen den des laufenden Abbilds. */
+async function checkHapm(): Promise<StateData> {
+  const empty = emptyState('hapm');
+  const container = ownContainer();
   if (!container) return { ...empty, error: msgid('HAPM läuft nicht in einem Container.') };
 
   let info;
@@ -95,7 +110,7 @@ async function checkImage(component: Exclude<UpdateComponent, 'acme'>, container
     return { ...base, latestDigest: digest, latestVersion: details?.version ?? null, updateAvailable: true };
   } catch (err) {
     // Die letzte bekannte Auskunft bleibt stehen, der Fehler steht daneben.
-    const before = await previous(component);
+    const before = await previous('hapm');
     const stillValid = before && before.currentDigest === base.currentDigest;
     return {
       ...base,
@@ -107,36 +122,88 @@ async function checkImage(component: Exclude<UpdateComponent, 'acme'>, container
   }
 }
 
-async function checkAcme(): Promise<StateData> {
-  const now = new Date().toISOString();
-  const status = await acmeStatus().catch(() => null);
-  const base: StateData = {
-    component: 'acme',
-    reference: 'acme.sh',
-    currentVersion: status?.version ?? null,
-    currentDigest: null,
-    latestVersion: null,
-    latestDigest: null,
-    updateAvailable: null,
-    checkedAt: now,
-    error: null,
-  };
-  if (!status?.installed || !status.version) return { ...base, error: msgid('acme.sh ist nicht installiert.') };
+function containerOf(component: BundledImageComponent): string {
+  if (component === 'haproxy') return haproxyContainerName();
+  if (component === 'crowdsec') return crowdsecContainerName();
+  return bouncerContainerName();
+}
 
+/** `cscli version`: das Abbild von CrowdSec nennt seine Fassung nicht. */
+async function crowdsecVersion(): Promise<string | null> {
+  const result = await cscli(['version'], 15_000).catch(() => null);
+  if (!result || result.code !== 0) return null;
+  return /version:\s*v?(\d+(?:\.\d+)+)/.exec(`${result.stdout}${result.stderr}`)?.[1] ?? null;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- Antworten der Engine */
+/** Die Kennung des Abbilds, das lokal unter dem mitgelieferten Tag liegt, sonst `null`. */
+async function localImageId(reference: string): Promise<string | null> {
+  const image: any = await engine.inspectImage(reference).catch(() => null);
+  return image?.Id ?? null;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/**
+ * Ein Container gegen die mitgelieferte Fassung. Ohne Netz: was dafür nötig
+ * ist, sagt Docker. Exportiert, weil `startUpdate` vor einem Lauf frisch
+ * nachsieht und sich nicht auf den gespeicherten Stand verlässt.
+ */
+export async function bundledImageState(component: BundledImageComponent): Promise<StateData> {
+  const target = bundledImage(component);
+  const empty: StateData = {
+    ...emptyState(component),
+    latestVersion: bundledVersion(component),
+    target,
+    relation: null,
+  };
+  const container = containerOf(component);
+  let info;
   try {
-    const latest = await latestAcmeVersion();
-    if (!latest) return { ...base, error: msgid('GitHub nennt keine Fassung.') };
-    return { ...base, latestVersion: latest, updateAvailable: isNewerVersion(latest, status.version) };
+    info = await containerInfo(container);
   } catch (err) {
-    const before = await previous('acme');
-    return {
-      ...base,
-      latestVersion: before?.latestVersion ?? null,
-      updateAvailable:
-        before?.latestVersion && status.version ? isNewerVersion(before.latestVersion, status.version) : null,
-      error: message(err),
-    };
+    return { ...empty, error: message(err) };
   }
+  if (!info) return { ...empty, error: `Der Container "${container}" existiert nicht.` };
+
+  const targetId = await localImageId(target);
+  const version =
+    info.version ??
+    (component === 'crowdsec' && info.running ? await crowdsecVersion() : null) ??
+    versionFromReference(info.reference) ??
+    (targetId === info.imageId ? bundledVersion(component) : null);
+  const relation = bundleRelation(component, {
+    reference: info.reference,
+    version,
+    sameImage: targetId !== null && targetId === info.imageId,
+  });
+  return {
+    ...empty,
+    reference: info.reference,
+    currentVersion: version,
+    currentDigest: info.repoDigests[0] ?? null,
+    updateAvailable: relation === 'differs',
+    relation,
+  };
+}
+
+/** acme.sh im Volume gegen die Fassung unter `/opt/acme.sh`. */
+export async function bundledAcmeState(): Promise<StateData> {
+  const target = bundledVersion('acme');
+  const base: StateData = {
+    ...emptyState('acme'),
+    reference: 'acme.sh',
+    latestVersion: target,
+    target,
+    relation: null,
+  };
+  const status = await acmeStatus().catch(() => null);
+  if (!status?.installed || !status.version) return { ...base, error: msgid('acme.sh ist nicht installiert.') };
+  const relation = bundleRelation('acme', { reference: null, version: status.version });
+  return { ...base, currentVersion: status.version, updateAvailable: relation === 'differs', relation };
+}
+
+export function bundledState(component: BundledComponent): Promise<StateData> {
+  return component === 'acme' ? bundledAcmeState() : bundledImageState(component);
 }
 
 let running: Promise<UpdateState[]> | null = null;
@@ -145,25 +212,24 @@ export function checkUpdates(): Promise<UpdateState[]> {
   running ??= (async () => {
     try {
       const results = await Promise.all([
-        checkImage('haproxy', haproxyContainerName()),
-        checkImage('hapm', ownContainer()),
-        checkAcme(),
+        bundledState('haproxy'),
+        checkHapm(),
+        bundledState('acme'),
         // CrowdSec nur, wenn der Stack es mitbringt: sonst stünde dort ein
         // Fehler über einen Container, den es mit Absicht nicht gibt.
-        ...(crowdsecInstalled()
-          ? [checkImage('crowdsec', crowdsecContainerName()), checkImage('crowdsec-bouncer', bouncerContainerName())]
-          : []),
+        ...(crowdsecInstalled() ? [bundledState('crowdsec'), bundledState('crowdsec-bouncer')] : []),
       ]);
       for (const result of results) await save(result);
+      // Nur für HAPM: die übrigen gleicht HAPM selbst an, dafür braucht es keine Mail.
       // Einmal je neuer Fassung, das regelt `notify`. Hält die Prüfung nicht auf und wirft nie.
-      for (const result of results) {
-        if (result.updateAvailable !== true) continue;
+      const hapm = results.find((result) => result.component === 'hapm');
+      if (hapm?.updateAvailable === true) {
         void notify({
           type: 'update_available',
-          component: result.component,
-          currentVersion: result.currentVersion,
-          latestVersion: result.latestVersion,
-          latestDigest: result.latestDigest,
+          component: 'hapm',
+          currentVersion: hapm.currentVersion,
+          latestVersion: hapm.latestVersion,
+          latestDigest: hapm.latestDigest,
         });
       }
       return readUpdateStates();

@@ -1,11 +1,13 @@
 /**
- * Ein Update einspielen: HAProxy, HAPM selbst oder acme.sh.
+ * Ein Update einspielen: HAPM selbst auf das neue Abbild seines Tags, HAProxy,
+ * CrowdSec, Bouncer und acme.sh auf die Fassung, die HAPM mitbringt
+ * (`bundle.ts`). Den neuesten Stand ihrer Registries holt HAPM nie.
  *
  * Jeder Lauf ist eine Zeile in `update_runs` mit seinen Schritten, wie die
  * Vorgänge am Reverse-Proxy. Er läuft abgekoppelt von der Anfrage: ein Abbild
  * zu holen dauert, und die Seite soll dabei nicht an einem Spinner hängen.
  *
- * Drei Regeln, die für alle drei gelten:
+ * Drei Regeln, die für alle gelten:
  *  - Es läuft immer nur ein Update gleichzeitig.
  *  - Bevor HAProxy ersetzt wird, prüft das NEUE Abbild die vorhandene
  *    Konfiguration. Lehnt es sie ab, bleibt alles, wie es ist.
@@ -26,8 +28,9 @@ import { containerInfo, engine, haproxyContainerName, ownContainer } from '../do
 import { bouncerContainerName, crowdsecContainerName } from '../crowdsec/paths';
 import { replaceContainer } from '../docker/replace.mjs';
 import { HAPROXY_CFG } from '../haproxy/config';
-import { acmeStatus, upgradeAcme } from '../acme';
-import { checkUpdatesAfterNow } from './check';
+import { acmeStatus, installBundledAcme } from '../acme';
+import { bundledState, checkUpdatesAfterNow } from './check';
+import { bundledImage, isBundled, type BundledImageComponent } from './bundle';
 import { notify } from '../notifications';
 import { backupRunning } from '../backup/run';
 import { restoreActive } from '../backup/restore';
@@ -124,7 +127,7 @@ async function updateHaproxy(log: StepLog): Promise<string | null> {
   const name = haproxyContainerName();
   const current: any = await engine.findContainer(name);
   if (!current) throw new UpdateFailure(`Der Container "${name}" existiert nicht.`);
-  const reference: string = current.Config.Image;
+  const reference = bundledImage('haproxy');
   // Vor dem Holen: danach trägt das alte Abbild keinen Namen mehr und kann weg sein.
   const oldImage = await engine.inspectImage(current.Image).catch(() => null);
 
@@ -223,15 +226,16 @@ async function updateSelf(log: StepLog): Promise<'handover' | null> {
 }
 
 /**
- * CrowdSec oder sein Bouncer: Abbild holen, Container ersetzen, altes Abbild
+ * CrowdSec oder sein Bouncer: mitgeliefertes Abbild holen, Container ersetzen, altes Abbild
  * entfernen. Ohne Prüfung vorab wie bei HAProxy: es gibt keine Datei, die das
  * neue Abbild ablehnen könnte. Während des Tauschs gehen Anfragen ungeprüft
  * durch (HAProxy fragt einen Bouncer, der nicht antwortet, nicht weiter).
  */
-async function updateContainer(log: StepLog, name: string): Promise<string | null> {
+async function updateContainer(log: StepLog, component: BundledImageComponent): Promise<string | null> {
+  const name = containerOf(component)!;
   const current: any = await engine.findContainer(name);
   if (!current) throw new UpdateFailure(`Der Container "${name}" existiert nicht.`);
-  const reference: string = current.Config.Image;
+  const reference = bundledImage(component);
   const oldImage = await engine.inspectImage(current.Image).catch(() => null);
 
   if (!(await pull(log, reference, current.Image))) return null;
@@ -258,7 +262,7 @@ async function updateContainer(log: StepLog, name: string): Promise<string | nul
 }
 
 async function updateAcme(log: StepLog): Promise<string | null> {
-  const result = await upgradeAcme();
+  const result = await installBundledAcme();
   await log.add(msgid('acme.sh aktualisieren'), result.ok, result.output.trim().split('\n').slice(-3).join('\n'));
   if (!result.ok) throw new UpdateFailure(msgid('acme.sh ließ sich nicht aktualisieren.'));
   return (await acmeStatus()).version;
@@ -347,7 +351,7 @@ async function execute(run: UpdateRun, actor: UpdateActor): Promise<void> {
           ? await updateHaproxy(log)
           : run.component === 'acme'
             ? await updateAcme(log)
-            : await updateContainer(log, containerOf(run.component)!);
+            : await updateContainer(log, run.component);
       await finish(run, 'success', { toVersion: version ?? run.fromVersion }, actor);
     }
   } catch (err) {
@@ -357,6 +361,33 @@ async function execute(run: UpdateRun, actor: UpdateActor): Promise<void> {
     globalLock.__hapmUpdateRunning = false;
     await checkUpdatesAfterNow().catch(() => undefined);
   }
+}
+
+/**
+ * Einen mitgelieferten Bestandteil nur tauschen, wenn er von der Fassung
+ * abweicht, die HAPM mitbringt. Frisch nachgesehen, nicht aus der letzten
+ * Prüfung: ein Klick auf eine alte Seite soll nichts Neueres überschreiben.
+ */
+async function assertBundleDiffers(component: Exclude<UpdateComponent, 'hapm'>): Promise<void> {
+  const state = await bundledState(component);
+  const label = LABELS[component];
+  if (state.relation === 'differs') return;
+  if (state.relation === 'same') {
+    throw new ApiError(msg('{component} läuft schon in der Fassung, die HAPM mitbringt.', { component: label }), 409);
+  }
+  if (state.relation === 'newer') {
+    throw new ApiError(
+      msg('{component} läuft in einer neueren Fassung, als HAPM mitbringt. HAPM ersetzt sie nicht.', { component: label }),
+      409
+    );
+  }
+  if (state.relation === 'foreign') {
+    throw new ApiError(
+      msg('{component} läuft aus einem eigenen Abbild. HAPM ersetzt es nicht.', { component: label }),
+      409
+    );
+  }
+  throw new ApiError(msg('Der Stand von {component} ist unbekannt: {error}', { component: label, error: state.error ?? '' }), 409);
 }
 
 export async function startUpdate(component: UpdateComponent, actor: UpdateActor): Promise<UpdateRun> {
@@ -376,6 +407,7 @@ export async function startUpdate(component: UpdateComponent, actor: UpdateActor
   if (restoreActive() || backupRunning()) {
     throw new ApiError(msg('Gerade läuft eine Sicherung oder ein Zurückspielen. Das Update geht danach.'), 409);
   }
+  if (isBundled(component)) await assertBundleDiffers(component);
   globalLock.__hapmUpdateRunning = true;
 
   let run: UpdateRun;

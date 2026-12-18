@@ -29,6 +29,7 @@ import {
 } from '../mail/layout';
 import { CERT_WARN_DAYS, UPLOAD_WARN_DAYS } from '../system/certificates';
 import { CA_WARN_DAYS } from '../haproxy/backend-ca';
+import { BUNDLE_TRIGGER } from '../updates/plan';
 import type { HaproxyAction, UpdateComponent } from '../types';
 import type { ExpiringAuthority, ExpiringCertificate, NotificationEvent, TargetKind } from './events';
 
@@ -36,9 +37,8 @@ export interface NotificationMailContext extends MailInstallation {
   now: Date;
   /** Ob „Ziele antworten wieder" eingeschaltet ist: nur dann kündigt die Ausfallmail es an. */
   recoveryEnabled: boolean;
-  autoUpdateHaproxy: boolean;
-  /** Was selbsttätig aktualisiert wird. Fehlt es, gilt `autoUpdateHaproxy` für HAProxy. */
-  autoUpdate?: UpdateComponent[];
+  /** Ob HAPM sich selbst aktualisiert. */
+  autoUpdate: boolean;
   autoUpdateTime: string;
 }
 
@@ -124,6 +124,7 @@ const code = (value: string) => `<code>${escapeHtml(value)}</code>`;
 
 function triggeredByLabel(value: string | null, w: Writer): string {
   if (!value) return w.t('unbekannt');
+  if (value === BUNDLE_TRIGGER) return w.t('Mitgelieferte Fassung');
   return value === 'scheduler' ? w.t('Zeitplan') : value;
 }
 
@@ -434,9 +435,7 @@ function draft(event: NotificationEvent, ctx: NotificationMailContext, w: Writer
     case 'update_available': {
       const component = COMPONENT_LABELS[event.component];
       const newVersion = event.latestVersion && event.latestVersion !== event.currentVersion ? event.latestVersion : null;
-      const automatic = ctx.autoUpdate
-        ? ctx.autoUpdate.includes(event.component)
-        : event.component === 'haproxy' && ctx.autoUpdateHaproxy;
+      const automatic = event.component === 'hapm' && ctx.autoUpdate;
       return {
         subject: newVersion
           ? t('Update verfügbar: {component} {version}', { component, version: newVersion })
@@ -451,7 +450,7 @@ function draft(event: NotificationEvent, ctx: NotificationMailContext, w: Writer
           ]) +
           mailText(
             automatic
-              ? t('HAProxy wird um {time} Uhr selbsttätig aktualisiert. Unter „Updates“ geht es auch sofort.', {
+              ? t('HAPM wird um {time} Uhr selbsttätig aktualisiert. Unter „Updates“ geht es auch sofort.', {
                   time: escapeHtml(ctx.autoUpdateTime),
                 })
               : t('Eingespielt wird es unter „Updates“. Von selbst geschieht nichts.')

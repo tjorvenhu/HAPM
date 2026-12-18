@@ -51,12 +51,13 @@ import {
 } from '../lib/haproxy/config';
 import { applyUnpacked, type ApplyDeps, type ApplyResult } from '../lib/sync/apply-core';
 import { collect, pack, unpack, type RootName } from '../lib/sync/bundle';
+import { bundledVersion } from '../lib/updates/bundle';
 
 const PREFIX = process.env.HAPM_VERIFY_PREFIX || 'hapm-verify-sync';
 const NAME = `${PREFIX}-haproxy`;
 const PORT = 18643;
 const MASTER_PORT = 18699;
-const IMAGE = `haproxy:${process.argv[2] ?? 'lts'}`;
+const IMAGE = `haproxy:${process.argv[2] ?? bundledVersion('haproxy')}`;
 const STATUSES = [403, 404, 503];
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

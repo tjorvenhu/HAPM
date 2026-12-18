@@ -9,10 +9,10 @@ ablaufen.
 | Container | Abbild | Aufgabe |
 |---|---|---|
 | `hapm` | `ghcr.io/tjorvenhu/hapm` | Oberfläche, Scheduler, acme.sh, das Kommando `hapm-ctl` |
-| `hapm-haproxy` | `haproxy:lts` (offiziell, unverändert) | HAProxy |
+| `hapm-haproxy` | `haproxy:3.4.9` (offiziell, unverändert; die Fassung steht fest, siehe „Updates“) | HAProxy |
 | `hapm-postgres` | `postgres:17-alpine` (offiziell, unverändert) | Die Datenbank von HAPM |
-| `hapm-crowdsec` | `crowdsecurity/crowdsec:latest` (offiziell, unverändert) | CrowdSec: liest das Log von HAProxy, lokale API, WAF. Abschaltbar, siehe [`crowdsec.md`](crowdsec.md) |
-| `hapm-crowdsec-bouncer` | `crowdsecurity/spoa-bouncer:latest` (offiziell, unverändert) | Der SPOE-Agent, den HAProxy je Anfrage fragt. Abschaltbar |
+| `hapm-crowdsec` | `crowdsecurity/crowdsec:v1.8.3` (offiziell, unverändert) | CrowdSec: liest das Log von HAProxy, lokale API, WAF. Abschaltbar, siehe [`crowdsec.md`](crowdsec.md) |
+| `hapm-crowdsec-bouncer` | `crowdsecurity/spoa-bouncer:v0.3.1` (offiziell, unverändert) | Der SPOE-Agent, den HAProxy je Anfrage fragt. Abschaltbar |
 
 Alle Daten liegen in einem Ordner auf dem Server: `HAPM_STORAGE`, ohne Angabe
 `data` neben `docker-compose.yml` (mit dem Installationsskript also
@@ -515,47 +515,100 @@ wird dabei vorgefunden. Läuft er, öffnet „Allgemein" das Fenster beim Laden.
 
 ## Updates: `lib/updates/`
 
-**Erkennen** (`check.ts`): alle sechs Stunden und auf Knopfdruck. Für die
-Abbilder wird der Digest des Tags in der Registry (`HEAD` auf das Manifest,
-anonym) mit dem des lokalen Abbilds verglichen. Geholt wird nichts. Gibt es
-einen neuen, liest HAPM aus dessen Beschreibung die Version (`HAPROXY_VERSION`
-bzw. das Label `org.opencontainers.image.version`), damit dort „3.4.8 → 3.4.9"
-steht. Für acme.sh fragt es die neueste Veröffentlichung bei GitHub.
-`updateAvailable: null` heißt unbekannt und wird so angezeigt.
+**Nur HAPM folgt einer Registry.** HAProxy, CrowdSec, der Bouncer und acme.sh
+laufen in den Fassungen, die das Abbild von HAPM mitbringt
+(`lib/updates/bundle.json`), und folgen nicht ihren eigenen Veröffentlichungen.
+Grund: zweimal hat ein selbsttätiges Update je Bestandteil Installationen still
+kaputt gemacht (acme.sh 3.1.8 lehnte über Nacht ec-256 ab, CrowdSec 1.8.3 jede
+Anfrage über HTTP/2 und 3). Eine neue Fassung kommt erst in `bundle.json`, wenn
+sie gegen echte Container besteht, und mit dem nächsten Abbild von HAPM auf die
+Server.
+
+**Eine neue Fassung mitliefern:**
+
+```bash
+pnpm bundle                       # mitgeliefert gegen das Neueste
+pnpm bundle set haproxy 3.4.10    # trägt bundle.json und die Compose-Dateien ein
+pnpm haproxy:verify-pages && pnpm haproxy:verify-tls && pnpm crowdsec:verify
+```
+
+Die Prüfskripte nehmen ohne Angabe die Fassungen aus `bundle.json`, die CI
+(`.github/workflows/image.yml`) ebenso: ohne Erfolg entsteht kein Abbild.
+`bundle.json` lesen auch das Dockerfile (acme.sh unter `/opt/acme.sh`) und
+`tests/updates/bundle.test.ts`, der die Compose-Dateien dagegen prüft. Tags,
+nie `latest` oder `lts`.
+
+**Erkennen** (`check.ts`): alle sechs Stunden, nach jedem Lauf und auf
+Knopfdruck. Für HAPM wird der Digest seines Tags in der Registry (`HEAD` auf das
+Manifest, anonym) mit dem des lokalen Abbilds verglichen, geholt wird nichts.
+Gibt es einen neuen, liest HAPM aus dessen Beschreibung die Version (Label
+`org.opencontainers.image.version`). Die mitgelieferten Bestandteile vergleicht
+es ohne Netz mit `bundle.json` (`bundleRelation` in `bundle.ts`):
+
+- `same`: gleicher Tag, gleiches Abbild oder gleiche Nummer. `haproxy:lts` in
+  3.4.9 gilt als 3.4.9 und wird nicht getauscht.
+- `differs`: älter oder unbekannt (der Bouncer nennt seine Fassung nicht, unter
+  `latest` gilt er als abweichend). HAPM gleicht an.
+- `newer`: nachweislich neuer, von Hand eingespielt. Bleibt stehen: CrowdSec
+  etwa ändert beim Start seine Datenbank, ein Rückschritt geht nicht sicher.
+- `foreign`: ein Abbild aus einem anderen Repository (`HAPROXY_IMAGE`,
+  `CROWDSEC_IMAGE` oder `CROWDSEC_BOUNCER_IMAGE` in der `.env`). Bleibt stehen.
+
+Die Fassung von CrowdSec kommt aus `cscli version`, die von HAProxy aus
+`HAPROXY_VERSION` im Abbild. `updateAvailable: null` heißt unbekannt und wird
+so angezeigt.
+
+**Angleichen** (`align.ts`): 90 Sekunden nach jedem Start, also auch gleich
+nach einem Update von HAPM, und täglich zur Uhrzeit der Updates (holt nach, was
+beim Start scheiterte, etwa weil die Registry nicht antwortete). Das geschieht
+auch ohne den Schalter fürs selbsttätige Update: die Fassungen gehören zur
+laufenden Fassung von HAPM. Nacheinander, acme.sh zuerst, HAProxy zuletzt, jeder
+als gewöhnlicher Update-Lauf mit „Ausgelöst von: Mitgelieferte Fassung“
+(`BUNDLE_TRIGGER`). Scheitert einer, kommt die Mail `update_failed`, und er
+wird beim nächsten Mal wieder versucht. Auf der Seite gibt es für einen
+abweichenden Bestandteil „Angleichen“; `startUpdate` sieht vorher frisch nach
+und lehnt alles außer `differs` ab (409).
 
 **Einspielen** (`apply.ts`), als abgekoppelter Lauf mit Schritten:
 
-- **HAProxy:** Abbild holen. Dann prüft **das neue Abbild die vorhandene
-  Konfiguration** (ein einmaliger Container mit denselben Volumes, ohne Netz).
-  Lehnt es sie ab, endet der Lauf und nichts hat sich geändert. Sonst wird der
-  Container ersetzt (`replace.mjs`): anhalten, beiseitelegen, neu anlegen mit
-  derselben Einrichtung, starten. Steht der neue nach 90 Sekunden nicht, kommt
-  der alte zurück. HAProxy ist dabei wenige Sekunden nicht erreichbar.
+- **HAProxy:** das mitgelieferte Abbild holen. Dann prüft **das neue Abbild
+  die vorhandene Konfiguration** (ein einmaliger Container mit denselben
+  Volumes, ohne Netz). Lehnt es sie ab, endet der Lauf und nichts hat sich
+  geändert. Sonst wird der Container ersetzt (`replace.mjs`): anhalten,
+  beiseitelegen, neu anlegen mit derselben Einrichtung und dem neuen Tag,
+  starten. Steht der neue nach 90 Sekunden nicht, kommt der alte zurück.
+  HAProxy ist dabei wenige Sekunden nicht erreichbar.
 - **HAPM selbst:** ein Prozess kann den Container, in dem er läuft, nicht
   ersetzen. Er startet aus dem neuen Abbild einen Helfer (`hapm-updater`), der
   nur `hapm-ctl replace` ausführt. Der neue HAPM findet den Lauf beim Start
   offen vor und schließt ihn (`reconcileUpdateRuns`): läuft er in einem anderen
-  Abbild als vorher, ist es gelungen.
-- **acme.sh:** `acme.sh --upgrade`.
-- **CrowdSec und der Bouncer:** ihre Abbilder meldet und tauscht die Seite
-  ebenso, sofern der Stack sie mitbringt (ohne `HAPM_CROWDSEC_OFF`). Solange der
-  Bouncer getauscht wird, gehen Anfragen ungeprüft durch (fail-open, siehe
+  Abbild als vorher, ist es gelungen. Danach gleicht er an, was er mitbringt.
+- **acme.sh:** `acme.sh --install` aus `/opt/acme.sh` über die vorhandene
+  Installation (`installBundledAcme`), so wie `--upgrade` es nach dem
+  Herunterladen selbst tut: Konto, Zertifikate und `account.conf` bleiben.
+  `--upgrade` ruft HAPM nicht mehr auf.
+- **CrowdSec und der Bouncer:** wie HAProxy, ohne Prüfung vorab, sofern der
+  Stack sie mitbringt (ohne `HAPM_CROWDSEC_OFF`). Solange der Bouncer getauscht
+  wird, gehen Anfragen ungeprüft durch (fail-open, siehe
   [`crowdsec.md`](crowdsec.md)).
 
 Beim Ersetzen bleibt nur, was am Container eingestellt wurde, nicht was sein
 Abbild vorgab (`recreateBody`): sonst stünde im neuen Container
-`HAPROXY_VERSION` des alten Abbilds.
+`HAPROXY_VERSION` des alten Abbilds. Die Labels von Compose bleiben ebenfalls:
+ein späteres `docker compose up -d` mit einer älteren `docker-compose.yml`
+legt den Container deshalb nicht neu an.
 
-**Selbsttätig** aktualisiert HAPM einmal am Tag zur eingestellten Uhrzeit, was
-unter „Updates" angekreuzt ist (`Settings.autoUpdate`, eine Liste von
-Bestandteilen). Vorgabe: HAProxy, acme.sh, CrowdSec und der Bouncer, also alles
-außer HAPM selbst: HAPM ersetzt dabei den eigenen Container, die Oberfläche ist
-eine Minute weg, und ein Fehler dort trifft genau das Werkzeug, mit dem man ihn
-beheben würde. Es lässt sich trotzdem ankreuzen. Gibt es für mehrere etwas
-Neues, laufen die Updates nacheinander (`runAutoUpdates` im Scheduler), HAPM
-zuletzt (`AUTO_UPDATE_ORDER`). Eine Einstellung von vor der Auswahl behält ihren
-Wert für HAProxy (`autoUpdateHaproxy`), die übrigen bekommen die Vorgabe. Die
-API nimmt `autoUpdateHaproxy` weiter an und setzt damit nur HAProxy in der Liste.
+**Selbsttätig** aktualisiert sich nur HAPM, einmal am Tag zur eingestellten
+Uhrzeit, wenn es ein neues Abbild gibt (`Settings.autoUpdate`, ein Schalter,
+Vorgabe an). Vorher gleicht der Scheduler an, was noch abweicht
+(`runDailyUpdate`). Eine Zeile von vor dem Schalter hatte eine Liste je
+Bestandteil: etwas darin heißt an, leer heißt aus (`readAutoUpdate`). Die API
+lehnt die Liste und `autoUpdateHaproxy` mit einer Meldung ab, statt sie still
+zu übergehen.
+
+**`latest` von HAPM folgt `main`.** Mit dem Schalter an spielt jede Installation
+nachts ein, was auf `main` gelandet ist, samt neuer Fassungen aus
+`bundle.json`.
 
 **In der Oberfläche** steht ein laufendes Update nicht auf der Seite, sondern im
 Fenster der Läufe (siehe unten, „Läufe im Hintergrund“). Auf der Karte des
@@ -620,7 +673,7 @@ Ein Hauptknoten fragt alle fünf Minuten seine Folgeknoten nach ihrem Stand, und
 einem Folgeknoten läuft die Erneuerung nicht
 ([`hochverfuegbarkeit.md`](hochverfuegbarkeit.md)).
 
-**Tägliche Uhrzeiten** (Erneuerung, Sicherung, selbsttätige Updates) vergleicht
+**Tägliche Uhrzeiten** (Erneuerung, Sicherung, Angleichen und selbsttätiges Update) vergleicht
 er nicht mit der Minute der Uhr, sondern fragt, ob der Zeitpunkt seit dem
 letzten Takt erreicht wurde (`timeReached` in `lib/schedule-time.ts`). Am Tag
 der Umstellung auf Sommerzeit gibt es 02:00 bis 02:59 nicht, die Sicherung um
@@ -662,7 +715,7 @@ bekommt eine eigene Mail.
 | `backend_down` | kein Ziel eines Eintrags antwortet, bei zwei Prüfungen in Folge | alle zwei Minuten |
 | `backend_recovered` | ein Eintrag, dessen Ausfall gemeldet wurde, antwortet zweimal in Folge wieder | alle zwei Minuten |
 | `run_failed` | ein Vorgang am Reverse-Proxy endet mit einem Fehler | `lib/haproxy/runner.ts` |
-| `update_available` | die Update-Prüfung findet eine neue Fassung, einmal je Fassung | `lib/updates/check.ts` |
+| `update_available` | die Update-Prüfung findet ein neues Abbild von HAPM, einmal je Fassung | `lib/updates/check.ts` |
 | `update_completed`, `update_failed` | Ende eines Update-Laufs, auch beim Abgleich nach dem Start | `lib/updates/apply.ts` |
 | `backup_failed` | die Sicherung ruft `notify({ type: 'backup_failed', detail })` | Sicherung |
 | `audit_forward_failed` | Syslog-Server oder HTTP-Endpunkt nimmt seit 15 Minuten nichts vom Protokoll an ([`protokoll.md`](protokoll.md)) | Weiterleitung des Protokolls |
@@ -1180,8 +1233,6 @@ und die Appliance stehen im eigenen Netz und gehören in `NO_PROXY`.
 
 | Ziel | Port | Wer | Wofür | Nötig |
 |---|---|---|---|---|
-| `api.github.com` | 443 | HAPM | Neueste Fassung von acme.sh (`lib/acme.ts`) | für die Anzeige auf „Updates“ |
-| `github.com`, `codeload.github.com` | 443 | acme.sh `--upgrade` | Neue Fassung von acme.sh | nur beim Update von acme.sh |
 | `download.db-ip.com` | 443 | HAPM (`lib/geoip/fetch.ts`) | Neue Länder-Tabelle. HAPM folgt nur Weiterleitungen innerhalb von `db-ip.com` | nein, die mitgelieferte gilt weiter |
 | SMTP-Server | 587, 465 oder der eingetragene Port | HAPM | Mails | wenn Mails eingerichtet sind |
 | Syslog-Server oder HTTP-Endpunkt des SIEM | der eingetragene Port (üblich 6514, 514, 443) | HAPM | Weiterleitung des Protokolls ([`protokoll.md`](protokoll.md)) | wenn sie eingerichtet ist |

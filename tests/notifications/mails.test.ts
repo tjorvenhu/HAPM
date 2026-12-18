@@ -8,7 +8,7 @@ const ctx: NotificationMailContext = {
   publicUrl: 'https://hapm.example.org',
   now: new Date('2026-11-24T12:00:00.000Z'),
   recoveryEnabled: true,
-  autoUpdateHaproxy: false,
+  autoUpdate: false,
   autoUpdateTime: '04:00',
 };
 
@@ -78,13 +78,13 @@ const SAMPLES: { event: NotificationEvent; subject: string; text: string[]; path
   {
     event: {
       type: 'update_available',
-      component: 'haproxy',
-      currentVersion: '3.4.8',
-      latestVersion: '3.4.9',
+      component: 'hapm',
+      currentVersion: '0.6.0',
+      latestVersion: '0.7.0',
       latestDigest: 'sha256:abc',
     },
-    subject: 'Update verfügbar: HAProxy 3.4.9',
-    text: ['HAProxy', 'Läuft: 3.4.8', 'Verfügbar: 3.4.9', 'Von selbst geschieht nichts'],
+    subject: 'Update verfügbar: HAPM 0.7.0',
+    text: ['HAPM', 'Läuft: 0.6.0', 'Verfügbar: 0.7.0', 'Von selbst geschieht nichts'],
     path: '/updates',
   },
   {
@@ -301,8 +301,8 @@ describe('notificationMail', () => {
 
   it('nennt die Uhrzeit des selbsttätigen Updates, wenn es eingeschaltet ist', () => {
     const event = SAMPLES[6].event;
-    const mail = notificationMail(event, { ...ctx, autoUpdateHaproxy: true, autoUpdateTime: '04:30' });
-    expect(mail.text).toContain('um 04:30 Uhr selbsttätig');
+    const mail = notificationMail(event, { ...ctx, autoUpdate: true, autoUpdateTime: '04:30' });
+    expect(mail.text).toContain('HAPM wird um 04:30 Uhr selbsttätig');
   });
 
   it('behauptet keine neue Fassung, wenn die Nummer gleich geblieben ist', () => {

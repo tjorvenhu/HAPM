@@ -32,7 +32,7 @@ import {
   formatDateTime,
   versionStep,
 } from '@/components/system/format';
-import { needsCheckAfterRun, remainingSteps } from '@/lib/updates/plan';
+import { BUNDLE_TRIGGER, needsCheckAfterRun, remainingSteps } from '@/lib/updates/plan';
 import { MISSING, msgid, type Translator } from '@/lib/i18n';
 import { useT } from '@/lib/i18n/react';
 import type { HaproxyStep, UpdateComponent, UpdateRun, UpdateState } from '@/lib/types';
@@ -40,7 +40,7 @@ import type { HaproxyStep, UpdateComponent, UpdateRun, UpdateState } from '@/lib
 type RunView = Omit<UpdateRun, 'steps'> & { steps: HaproxyStep[] };
 
 interface UpdateSettings {
-  autoUpdate: UpdateComponent[];
+  autoUpdate: boolean;
   autoUpdateTime: string;
 }
 
@@ -53,17 +53,10 @@ interface UpdatesData {
   checking: boolean;
 }
 
-const COMPONENTS: UpdateComponent[] = ['haproxy', 'hapm', 'acme', 'crowdsec', 'crowdsec-bouncer'];
+const COMPONENTS: UpdateComponent[] = ['hapm', 'haproxy', 'acme', 'crowdsec', 'crowdsec-bouncer'];
 
 /** CrowdSec steht nur da, wenn der Stack es mitbringt: dann gibt es einen Stand dafür. */
 const OPTIONAL: UpdateComponent[] = ['crowdsec', 'crowdsec-bouncer'];
-
-/** Was auf dieser Installation zur Wahl steht: die optionalen nur, wenn es sie gibt. */
-function offeredComponents(states: UpdateState[]): UpdateComponent[] {
-  return COMPONENTS.filter(
-    (component) => !OPTIONAL.includes(component) || states.some((state) => state.component === component)
-  );
-}
 
 const COMPONENT_ICONS: Record<UpdateComponent, ReactNode> = {
   haproxy: <BrandLogo brand="haproxy" size={17} />,
@@ -79,10 +72,10 @@ const CONSEQUENCES: Record<UpdateComponent, string> = {
     'Vor dem Tausch prüft das neue Abbild die vorhandene Konfiguration. Lehnt es sie ab, bleibt alles unverändert. Beim Tausch ist HAProxy für wenige Sekunden nicht erreichbar. Startet der neue Container nicht, kommt der bisherige zurück.'
   ),
   hapm: msgid(
-    'HAPM ersetzt den eigenen Container durch das neue Abbild. Die Oberfläche ist dabei kurz nicht erreichbar und lädt danach neu. HAProxy läuft währenddessen weiter. Startet der neue Container nicht, kommt der bisherige zurück.'
+    'HAPM ersetzt den eigenen Container durch das neue Abbild. Die Oberfläche ist dabei kurz nicht erreichbar und lädt danach neu. HAProxy läuft währenddessen weiter. Startet der neue Container nicht, kommt der bisherige zurück. Danach bringt HAPM HAProxy, CrowdSec und acme.sh auf die Fassungen, die es mitbringt.'
   ),
   acme: msgid(
-    'acme.sh aktualisiert sich selbst auf die neueste Fassung. HAProxy und die vorhandenen Zertifikate bleiben unberührt.'
+    'acme.sh wird aus dem Abbild von HAPM neu installiert. Konto, Zertifikate und Einstellungen bleiben.'
   ),
   crowdsec: msgid(
     'Der Container von CrowdSec wird durch das neue Abbild ersetzt. Sperren, Freigaben und Regeln bleiben, sie liegen im Ordner der Daten. Während des Tauschs gehen Anfragen ungeprüft durch.'
@@ -92,14 +85,6 @@ const CONSEQUENCES: Record<UpdateComponent, string> = {
   ),
 };
 
-/** Was beim selbsttätigen Update geschieht, je Bestandteil in einem Satz. */
-const AUTO_HINTS: Record<UpdateComponent, string> = {
-  haproxy: msgid('Beim Tausch ist HAProxy wenige Sekunden nicht erreichbar.'),
-  acme: msgid('acme.sh aktualisiert sich selbst. Nichts wird unterbrochen.'),
-  crowdsec: msgid('Während des Tauschs gehen Anfragen ungeprüft durch.'),
-  'crowdsec-bouncer': msgid('Während des Tauschs gehen Anfragen ungeprüft durch.'),
-  hapm: msgid('Die Oberfläche ist etwa eine Minute weg. Vorgabe: nur auf Klick.'),
-};
 
 const POLL_IDLE_MS = 30_000;
 const POLL_RUNNING_MS = 2000;
@@ -120,6 +105,7 @@ function Digest({ digest }: { digest: string | null }) {
 
 function triggeredByLabel(value: string | null, t: Translator['t']): string {
   if (!value) return MISSING;
+  if (value === BUNDLE_TRIGGER) return t('Mitgelieferte Fassung');
   return value === 'scheduler' ? t('Zeitplan') : value;
 }
 
@@ -255,7 +241,7 @@ export default function UpdatesPage() {
           }),
         });
       } else {
-        notify({ variant: 'success', title: t('Geprüft'), message: t('Alle Bestandteile sind aktuell.') });
+        notify({ variant: 'success', title: t('Geprüft'), message: t('HAPM ist aktuell, alles läuft in der mitgelieferten Fassung.') });
       }
     } catch {
       notify({ variant: 'error', message: t('Die Prüfung ist fehlgeschlagen.') });
@@ -267,10 +253,13 @@ export default function UpdatesPage() {
   async function update(component: UpdateComponent, state: UpdateState) {
     const label = COMPONENT_LABELS[component];
     const step = versionStep(state);
+    const bundled = component !== 'hapm';
     const confirmed = await confirm({
-      title: t('{component} aktualisieren?', { component: label }),
+      title: bundled
+        ? t('{component} angleichen?', { component: label })
+        : t('{component} aktualisieren?', { component: label }),
       message: `${step ? `${label} ${step}. ` : ''}${t(CONSEQUENCES[component])}`,
-      confirmLabel: t('Jetzt aktualisieren'),
+      confirmLabel: bundled ? t('Jetzt angleichen') : t('Jetzt aktualisieren'),
       variant: 'default',
     });
     if (!confirmed) return;
@@ -315,17 +304,13 @@ export default function UpdatesPage() {
           : current
       );
       setTimeDraft(null);
-      // Gespeichert bleiben auch Bestandteile, die es hier nicht gibt (CrowdSec ohne CrowdSec).
-      const active = offeredComponents(data?.states ?? []).filter((component) => saved.autoUpdate.includes(component));
       notify({
         variant: 'success',
-        message:
-          active.length > 0
-            ? t('Selbsttätig aktualisiert wird täglich um {time} Uhr: {components}.', {
-                time: saved.autoUpdateTime,
-                components: active.map((component) => COMPONENT_LABELS[component]).join(', '),
-              })
-            : t('Nichts wird selbsttätig aktualisiert.'),
+        message: saved.autoUpdate
+          ? t('HAPM aktualisiert sich täglich um {time} Uhr selbst, wenn es ein neues Abbild gibt.', {
+              time: saved.autoUpdateTime,
+            })
+          : t('HAPM aktualisiert sich nicht selbst. Neue Fassungen gibt es hier auf Klick.'),
       });
     } catch {
       notify({ variant: 'error', message: t('Die Einstellung ließ sich nicht speichern.') });
@@ -347,7 +332,7 @@ export default function UpdatesPage() {
     <div className="page-header">
       <div>
         <h1 className="page-title">{t('Updates')}</h1>
-        <p className="page-subtitle">{t('Neue Abbilder der Container und neue Fassungen von acme.sh.')}</p>
+        <p className="page-subtitle">{t('HAPM und die mitgelieferten Fassungen von HAProxy, CrowdSec und acme.sh.')}</p>
       </div>
       <div className="page-actions">
         <button type="button" className="btn btn-secondary" onClick={check} disabled={!data || checking || locked}>
@@ -386,7 +371,6 @@ export default function UpdatesPage() {
   }
 
   const timeValue = timeDraft ?? data.settings.autoUpdateTime;
-  const autoComponents = offeredComponents(data.states);
 
   return (
     <>
@@ -412,6 +396,7 @@ export default function UpdatesPage() {
             (component) => !OPTIONAL.includes(component) || data.states.some((state) => state.component === component)
           ).map((component) => {
             const state = data.states.find((entry) => entry.component === component);
+            const bundled = component !== 'hapm';
             const updating = activeRun?.component === component || starting === component;
             const stale = isSettling(component, state);
             const available = state?.updateAvailable === true && !stale;
@@ -443,18 +428,32 @@ export default function UpdatesPage() {
                   {t('Prüfung steht aus')}
                 </span>
               );
+            } else if (bundled && state.relation === 'newer') {
+              badge = (
+                <span className="badge-status badge-neutral">
+                  <span className="dot" />
+                  {t('Neuer als mitgeliefert')}
+                </span>
+              );
+            } else if (bundled && state.relation === 'foreign') {
+              badge = (
+                <span className="badge-status badge-neutral">
+                  <span className="dot" />
+                  {t('Eigenes Abbild')}
+                </span>
+              );
             } else if (state.updateAvailable === true) {
               badge = (
                 <span className="badge-status badge-warning">
                   <span className="dot" />
-                  {t('Update verfügbar')}
+                  {bundled ? t('Weicht ab') : t('Update verfügbar')}
                 </span>
               );
             } else if (state.updateAvailable === false) {
               badge = (
                 <span className="badge-status badge-success">
                   <span className="dot" />
-                  {t('Aktuell')}
+                  {bundled ? t('Mitgelieferte Fassung') : t('Aktuell')}
                 </span>
               );
             } else {
@@ -484,7 +483,7 @@ export default function UpdatesPage() {
                       disabled={locked || checking}
                     >
                       <Download size={14} strokeWidth={1.5} />
-                      {t('Jetzt aktualisieren')}
+                      {bundled ? t('Angleichen') : t('Jetzt aktualisieren')}
                     </button>
                   ) : undefined
                 }
@@ -495,24 +494,36 @@ export default function UpdatesPage() {
                     <Digest digest={state?.currentDigest ?? null} />
                   </span>
                 </EntityField>
-                <EntityField label={t('Verfügbar')}>
-                  {!state ? (
-                    <span className="hapm-muted">{t('Noch nicht geprüft')}</span>
-                  ) : stale ? (
-                    <span className="hapm-muted">{t('Seit dem letzten Lauf nicht geprüft')}</span>
-                  ) : state.updateAvailable === true ? (
-                    <span className="hapm-version">
-                      {state.latestVersion && state.latestVersion !== state.currentVersion
-                        ? state.latestVersion
-                        : t('Neues Abbild derselben Fassung')}
-                      <Digest digest={state.latestDigest} />
-                    </span>
-                  ) : state.updateAvailable === false ? (
-                    <span className="hapm-muted">{t('Keine neuere Fassung')}</span>
-                  ) : (
-                    <span className="hapm-muted">{t('Unbekannt')}</span>
-                  )}
-                </EntityField>
+                {bundled ? (
+                  <EntityField label={t('Mitgeliefert')}>
+                    {state?.latestVersion ? (
+                      <span className="hapm-version" data-tooltip={state.target ?? undefined}>
+                        {state.latestVersion}
+                      </span>
+                    ) : (
+                      <span className="hapm-muted">{t('Noch nicht geprüft')}</span>
+                    )}
+                  </EntityField>
+                ) : (
+                  <EntityField label={t('Verfügbar')}>
+                    {!state ? (
+                      <span className="hapm-muted">{t('Noch nicht geprüft')}</span>
+                    ) : stale ? (
+                      <span className="hapm-muted">{t('Seit dem letzten Lauf nicht geprüft')}</span>
+                    ) : state.updateAvailable === true ? (
+                      <span className="hapm-version">
+                        {state.latestVersion && state.latestVersion !== state.currentVersion
+                          ? state.latestVersion
+                          : t('Neues Abbild derselben Fassung')}
+                        <Digest digest={state.latestDigest} />
+                      </span>
+                    ) : state.updateAvailable === false ? (
+                      <span className="hapm-muted">{t('Keine neuere Fassung')}</span>
+                    ) : (
+                      <span className="hapm-muted">{t('Unbekannt')}</span>
+                    )}
+                  </EntityField>
+                )}
                 <EntityField label={t('Zuletzt geprüft')}>
                   {state?.checkedAt ? (
                     <span data-tooltip={formatDateTime(state.checkedAt, locale)}>
@@ -522,11 +533,24 @@ export default function UpdatesPage() {
                     <span className="hapm-muted">{t('Noch nie. Die erste Prüfung läuft kurz nach dem Start.')}</span>
                   )}
                 </EntityField>
+                {bundled && state && !stale && state.relation === 'newer' && (
+                  <div className="form-note">
+                    <Info size={14} strokeWidth={1.5} />
+                    <span>{t('Von Hand eingespielt. HAPM spielt keine ältere Fassung darüber.')}</span>
+                  </div>
+                )}
+                {bundled && state && !stale && state.relation === 'foreign' && (
+                  <div className="form-note">
+                    <Info size={14} strokeWidth={1.5} />
+                    <span>{t('Aus einem eigenen Abbild, eingestellt in der .env. HAPM ersetzt es nicht.')}</span>
+                  </div>
+                )}
                 {state?.error && !stale && (
                   <div className="form-note">
                     <Info size={14} strokeWidth={1.5} />
                     <span>
-                      {state.updateAvailable !== null &&
+                      {!bundled &&
+                        state.updateAvailable !== null &&
                         `${t('Die letzte Prüfung ist gescheitert. Die Angabe stammt aus der Prüfung davor.')} `}
                       {t(state.error)}
                     </span>
@@ -544,43 +568,35 @@ export default function UpdatesPage() {
             {t('Selbsttätig aktualisieren')}
             <InfoHint
               text={t(
-                'Zur eingestellten Uhrzeit prüft HAPM, ob es Neues gibt, und spielt es für die gewählten Bestandteile nacheinander ein, HAPM selbst zuletzt.'
+                'Zur eingestellten Uhrzeit sieht HAPM nach, ob es ein neues Abbild von HAPM gibt, und spielt es ein. HAProxy, CrowdSec und acme.sh folgen nicht ihren eigenen Veröffentlichungen: jede Fassung von HAPM bringt geprüfte Fassungen mit und gleicht sie nach dem Start an.'
               )}
             />
           </h2>
         </div>
         <div className="hapm-auto">
-          <div className="hapm-auto-list">
-            {autoComponents.map((component) => (
-              <label key={component} className="form-subsection hapm-auto-switch">
-                <div className="form-subsection-head">
-                  <div>
-                    <div className="form-section-title">
-                      <span className="hapm-auto-icon">{COMPONENT_ICONS[component]}</span>
-                      {COMPONENT_LABELS[component]}
-                    </div>
-                    <div className="form-section-sub">{t(AUTO_HINTS[component])}</div>
-                  </div>
-                  <span className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={data.settings.autoUpdate.includes(component)}
-                      disabled={savingSettings}
-                      aria-label={COMPONENT_LABELS[component]}
-                      onChange={(event) =>
-                        void saveSettings({
-                          autoUpdate: event.target.checked
-                            ? [...data.settings.autoUpdate, component]
-                            : data.settings.autoUpdate.filter((entry) => entry !== component),
-                        })
-                      }
-                    />
-                    <span className="toggle-slider" />
-                  </span>
+          <label className="form-subsection hapm-auto-switch">
+            <div className="form-subsection-head">
+              <div>
+                <div className="form-section-title">
+                  <span className="hapm-auto-icon">{COMPONENT_ICONS.hapm}</span>
+                  {COMPONENT_LABELS.hapm}
                 </div>
-              </label>
-            ))}
-          </div>
+                <div className="form-section-sub">
+                  {t('Die Oberfläche ist etwa eine Minute weg, HAProxy wenige Sekunden.')}
+                </div>
+              </div>
+              <span className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={data.settings.autoUpdate}
+                  disabled={savingSettings}
+                  aria-label={t('HAPM selbsttätig aktualisieren')}
+                  onChange={(event) => void saveSettings({ autoUpdate: event.target.checked })}
+                />
+                <span className="toggle-slider" />
+              </span>
+            </div>
+          </label>
           <div className="form-group hapm-auto-time">
             <label className="form-label" htmlFor="auto-update-time">
               {t('Uhrzeit')}
@@ -595,7 +611,7 @@ export default function UpdatesPage() {
               type="time"
               className="form-input"
               value={timeValue}
-              disabled={savingSettings || !autoComponents.some((component) => data.settings.autoUpdate.includes(component))}
+              disabled={savingSettings}
               onChange={(event) => setTimeDraft(event.target.value)}
               onBlur={() => {
                 if (timeDraft && timeDraft !== data.settings.autoUpdateTime) {

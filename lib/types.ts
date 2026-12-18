@@ -1,3 +1,5 @@
+import type { BundleRelation } from './updates/bundle';
+
 export interface DbDoc {
   $id: string;
   $createdAt: string;
@@ -233,12 +235,13 @@ export interface Settings extends DbDoc {
    * hängen Links in Mails und die Domain, an die Passkeys gebunden werden.
    */
   publicUrl: string | null;
-  /** Abgeleitet: ob `autoUpdate` HAProxy enthält. Bleibt für Aufrufer der API
-   *  von vor der Auswahl je Bestandteil. */
-  autoUpdateHaproxy: boolean;
-  /** Was HAPM zur Uhrzeit `autoUpdateTime` selbst aktualisiert, je Bestandteil. */
-  autoUpdate: UpdateComponent[];
-  /** Uhrzeit (HH:MM, Ortszeit des Containers) für selbsttätige Updates. */
+  /**
+   * Ob HAPM sich zur Uhrzeit `autoUpdateTime` selbst aktualisiert. HAProxy,
+   * CrowdSec, Bouncer und acme.sh kommen in der Fassung, die HAPM mitbringt
+   * (`lib/updates/bundle.ts`), und haben keinen eigenen Schalter.
+   */
+  autoUpdate: boolean;
+  /** Uhrzeit (HH:MM, Ortszeit des Containers) für das selbsttätige Update. */
   autoUpdateTime: string;
   /** SMTP-Konto für alle Mails von HAPM. Ohne Host und Absender wird nichts verschickt. */
   smtpHost: string | null;
@@ -470,10 +473,17 @@ export interface UpdateState extends DbDoc {
   currentDigest: string | null;
   latestVersion: string | null;
   latestDigest: string | null;
-  /** `null` heißt unbekannt (Registry nicht erreichbar), nicht „aktuell". */
+  /**
+   * `null` heißt unbekannt (Registry nicht erreichbar), nicht „aktuell". Bei
+   * den mitgelieferten Bestandteilen: ob HAPM sie noch angleichen muss.
+   */
   updateAvailable: boolean | null;
   checkedAt: string | null;
   error: string | null;
+  /** Nur bei den mitgelieferten Bestandteilen: Abbild samt Tag, bei acme.sh die Nummer. */
+  target?: string | null;
+  /** Nur bei den mitgelieferten Bestandteilen, `null`: unbekannt. */
+  relation?: BundleRelation | null;
 }
 
 export interface UpdateRun extends DbDoc {

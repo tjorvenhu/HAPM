@@ -31,7 +31,6 @@ export async function updatesOverview() {
     runs: runs.map((run) => ({ ...run, steps: parseSteps(run.steps) })),
     settings: {
       autoUpdate: settings.autoUpdate,
-      autoUpdateHaproxy: settings.autoUpdateHaproxy,
       autoUpdateTime: settings.autoUpdateTime,
     },
     // Aus der Historie und nicht aus dem Prozess: bei der Übergabe von HAPM
@@ -43,15 +42,17 @@ export async function updatesOverview() {
 
 export type UpdatesOverview = Awaited<ReturnType<typeof updatesOverview>>;
 
-/** Jetzt prüfen. Fragt die Registries und GitHub, geholt wird nichts. */
+/** Jetzt prüfen. Fragt die Registry von HAPM und Docker, geholt wird nichts. */
 export async function checkUpdatesNow(): Promise<UpdatesOverview> {
   await checkUpdates();
   return updatesOverview();
 }
 
 /**
- * Ein Update beginnen. Die Antwort trägt nur den Lauf: er läuft abgekoppelt
- * weiter, und das Protokoll schreibt `startUpdate` selbst.
+ * Ein Update beginnen: HAPM auf das neue Abbild, jeden anderen Bestandteil auf
+ * die Fassung, die HAPM mitbringt (nur wenn er abweicht, sonst 409). Die
+ * Antwort trägt nur den Lauf: er läuft abgekoppelt weiter, und das Protokoll
+ * schreibt `startUpdate` selbst.
  */
 export async function startComponentUpdate(component: unknown, actor: UpdateActor): Promise<{ runId: string }> {
   if (typeof component !== 'string' || !UPDATE_COMPONENTS.includes(component as UpdateComponent)) {

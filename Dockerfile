@@ -20,15 +20,18 @@ COPY . .
 RUN pnpm run build
 
 # ── acme.sh ──────────────────────────────────────────────────────────────────
-# Die Fassung, aus der beim ersten Start ins Volume installiert wird. Danach
-# aktualisiert acme.sh sich über die Oberfläche selbst.
+# Die Fassung aus lib/updates/bundle.json, aus der beim ersten Start ins Volume
+# installiert wird. Mit einem neuen Abbild von HAPM zieht HAPM das Volume nach
+# (installBundledAcme); acme.sh holt sich nichts selbst von GitHub.
 FROM ${NODE_IMAGE} AS acme
-ARG ACME_VERSION=master
+COPY lib/updates/bundle.json /tmp/bundle.json
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /opt/acme.sh \
-    && curl -fsSL "https://github.com/acmesh-official/acme.sh/archive/${ACME_VERSION}.tar.gz" \
-       | tar -xz -C /opt/acme.sh --strip-components=1
+    && version="$(node -p "require('/tmp/bundle.json').acme")" \
+    && curl -fsSL "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${version}.tar.gz" \
+       | tar -xz -C /opt/acme.sh --strip-components=1 \
+    && grep -q "^VER=${version}\$" /opt/acme.sh/acme.sh
 
 # ── Laufen ───────────────────────────────────────────────────────────────────
 FROM ${NODE_IMAGE} AS runner

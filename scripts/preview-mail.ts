@@ -41,7 +41,7 @@ const ctx: NotificationMailContext = {
   publicUrl: 'https://hapm.example.org',
   now,
   recoveryEnabled: true,
-  autoUpdateHaproxy: false,
+  autoUpdate: false,
   autoUpdateTime: '04:00',
 };
 
@@ -88,8 +88,8 @@ const EVENTS: NotificationEvent[] = [
     error: 'Zertifikat ausstellen\nshop.example.org: Verify error: 203.0.113.7: Invalid response from http://shop.example.org/.well-known/acme-challenge/x: 404',
     triggeredBy: 'admin@example.org',
   },
-  { type: 'update_available', component: 'haproxy', currentVersion: '3.4.8', latestVersion: '3.4.9', latestDigest: 'sha256:abc' },
-  { type: 'update_completed', component: 'haproxy', runId: 'run', fromVersion: '3.4.8', toVersion: '3.4.9', triggeredBy: 'scheduler' },
+  { type: 'update_available', component: 'hapm', currentVersion: '0.6.0', latestVersion: '0.7.0', latestDigest: 'sha256:abc' },
+  { type: 'update_completed', component: 'haproxy', runId: 'run', fromVersion: '3.4.8', toVersion: '3.4.9', triggeredBy: 'bundle' },
   {
     type: 'update_failed',
     component: 'haproxy',

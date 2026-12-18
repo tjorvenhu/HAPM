@@ -200,7 +200,7 @@ describe('der Datenteil: Konten, Einstellungen, DNS-Zonen, API-Keys, CrowdSec', 
     // Ein Formular schickt seine Felder unverändert mit: das ist keine Änderung.
     expect(syncedChanges({ exposure: 'public', notifyRecipients: ['ops@example.org'] }, current)).toEqual([]);
     // Selbsttätige Updates stellt jeder Knoten für sich ein.
-    expect(syncedChanges({ autoUpdateTime: '03:00', autoUpdate: ['haproxy'], setupStatus: 'done' }, current)).toEqual([]);
+    expect(syncedChanges({ autoUpdateTime: '03:00', autoUpdate: false, setupStatus: 'done' }, current)).toEqual([]);
     expect(syncedChanges({ exposure: 'internal', autoUpdateTime: '03:00' }, current)).toEqual(['exposure']);
     expect(syncedChanges({ notifyRecipients: [] }, current)).toEqual(['notifyRecipients']);
     expect(syncedChanges({ smtpPass: 'iv:tag:daten' }, current)).toEqual(['smtpPass']);

@@ -11,14 +11,15 @@
  *  - alle fünf Minuten: tragen die Folgeknoten den Stand von hier (`lib/sync/`)
  */
 
-import { deleteWhere, getDocument, Query } from './db';
-import { COLLECTIONS, type UpdateComponent, type UpdateRun } from './types';
+import { deleteWhere, Query } from './db';
+import { COLLECTIONS } from './types';
 import { systemActor } from './audit';
-import { AUTO_UPDATE_ORDER, getSettings } from './settings';
+import { getSettings } from './settings';
 import { renewCertificates } from './acme';
 import { pruneExpiredSessions } from './session';
 import { checkUpdates } from './updates/check';
 import { expireStaleUpdateRuns, reconcileUpdateRuns, startUpdate } from './updates/apply';
+import { alignBundled, waitForUpdateRun } from './updates/align';
 import { reconcileOrphanedHaproxyRuns } from './haproxy/reconcile';
 import {
   collectHaproxyMetrics,
@@ -233,43 +234,33 @@ async function tickMinute(): Promise<void> {
 
   try {
     const settings = await getSettings();
-    if (settings.autoUpdate.length === 0 || !timeReached(settings.autoUpdateTime, from, to) || s.lastAutoUpdateDay === day) return;
+    if (!timeReached(settings.autoUpdateTime, from, to) || s.lastAutoUpdateDay === day) return;
     s.lastAutoUpdateDay = day;
-    await runAutoUpdates(settings.autoUpdate);
+    await runDailyUpdate(settings.autoUpdate);
   } catch (err) {
     log(`Selbsttätiges Update nicht gestartet: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 /**
- * Die gewählten Bestandteile nacheinander aktualisieren, nur wo es ein neues
- * Abbild gibt. Immer nur ein Update gleichzeitig (`startUpdate` lehnt sonst
- * ab), deshalb wartet jedes auf das Ende des vorigen. HAPM kommt zuletzt
- * (`AUTO_UPDATE_ORDER`): es ersetzt den Prozess, in dem diese Schleife läuft.
+ * Zur Uhrzeit der Updates: erst nachholen, was beim Angleichen an die
+ * mitgelieferten Fassungen offen blieb (das geschieht auch ohne den Schalter,
+ * es gehört zur laufenden Fassung von HAPM), dann HAPM selbst, wenn
+ * eingeschaltet und ein neues Abbild da ist. HAPM zuletzt: es ersetzt den
+ * Prozess, in dem diese Schleife läuft, und der neue gleicht beim Start an,
+ * was er mitbringt.
  */
-async function runAutoUpdates(components: readonly UpdateComponent[]): Promise<void> {
+async function runDailyUpdate(selfUpdate: boolean): Promise<void> {
+  await alignBundled((line) => log(`Angleichen: ${line}`));
+  if (!selfUpdate) return;
   const states = await checkUpdates();
-  for (const component of AUTO_UPDATE_ORDER) {
-    if (!components.includes(component)) continue;
-    const state = states.find((entry) => entry.component === component);
-    if (state?.updateAvailable !== true) continue;
-    log(`Selbsttätiges Update von ${component} beginnt`);
-    try {
-      const run = await startUpdate(component, systemActor());
-      await waitForUpdateRun(run.$id);
-    } catch (err) {
-      log(`Selbsttätiges Update von ${component} nicht gestartet: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-}
-
-/** Bis ein Update-Lauf endet, höchstens 20 Minuten. */
-async function waitForUpdateRun(runId: string): Promise<void> {
-  const until = Date.now() + 20 * 60_000;
-  while (Date.now() < until) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-    const run = await getDocument<UpdateRun>(COLLECTIONS.UPDATE_RUNS, runId).catch(() => null);
-    if (!run || run.status !== 'running') return;
+  if (states.find((entry) => entry.component === 'hapm')?.updateAvailable !== true) return;
+  log('Selbsttätiges Update von HAPM beginnt');
+  try {
+    const run = await startUpdate('hapm', systemActor());
+    await waitForUpdateRun(run.$id);
+  } catch (err) {
+    log(`Selbsttätiges Update von HAPM nicht gestartet: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -334,6 +325,10 @@ export async function initializeScheduler(): Promise<void> {
 
   // Die erste Prüfung kurz nach dem Start, damit die Übersicht nicht sechs Stunden leer ist.
   setTimeout(() => void checkUpdates().catch(() => undefined), 20_000);
+  // Nach einem Update von HAPM bringt der neue Container HAProxy, CrowdSec und
+  // acme.sh auf seine Fassungen. Erst nach dem Start von CrowdSec (Compose
+  // startet es, sobald HAPM gesund ist) und nach der ersten Prüfung.
+  setTimeout(() => void alignBundled((line) => log(`Angleichen: ${line}`)), 90_000);
   // Eine frische Installation bringt den Stand des Abbilds mit: gleich nachsehen.
   setTimeout(() => void maybeRefreshGeoip(), 30_000);
   // Compose startet CrowdSec, sobald HAPM gesund ist; eine Minute reicht dafür.

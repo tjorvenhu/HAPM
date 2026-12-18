@@ -4,10 +4,12 @@ import { getClientIP, serviceActor } from '@/lib/audit';
 import { startComponentUpdate } from '@/lib/updates/actions';
 
 /**
- * Ein Update beginnen: `haproxy`, `hapm` oder `acme`. Dieselbe Funktion wie
- * der Knopf auf der Seite „Updates", also dieselben Regeln: immer nur ein
- * Update, HAProxy erst nach `haproxy -c` mit dem neuen Abbild, der alte
- * Container kommt zurück, wenn der neue nicht steht.
+ * Ein Update beginnen: `hapm` auf das neue Abbild, `haproxy`, `acme`,
+ * `crowdsec` oder `crowdsec-bouncer` auf die Fassung, die HAPM mitbringt (409,
+ * wenn sie nicht abweicht). Dieselbe Funktion wie der Knopf auf der Seite
+ * „Updates", also dieselben Regeln: immer nur ein Update, HAProxy erst nach
+ * `haproxy -c` mit dem neuen Abbild, der alte Container kommt zurück, wenn der
+ * neue nicht steht.
  *
  * Die Antwort trägt nur `runId`, der Lauf läuft abgekoppelt. Ein Update von
  * HAPM ersetzt den Container, der diese Anfrage beantwortet: die API ist dann

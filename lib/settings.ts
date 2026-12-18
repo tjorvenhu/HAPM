@@ -27,7 +27,6 @@ import {
   type SetupStatus,
   type Settings,
   type SmtpSecurity,
-  type UpdateComponent,
 } from './types';
 
 type SettingsData = Omit<Settings, '$id' | '$createdAt' | '$updatedAt'>;
@@ -40,32 +39,22 @@ function allEvents(enabled: boolean): Record<NotificationEventType, boolean> {
 }
 
 /**
- * Was eine neue Installation selbst aktualisiert: alles außer HAPM. HAProxy
- * prüft vorher die Konfiguration und kommt zurück, wenn der neue Container
- * nicht steht; acme.sh und CrowdSec tragen Fehlerbehebungen und neue Regeln.
- * HAPM ersetzt dabei sich selbst, das bleibt ein Klick.
+ * Ob HAPM sich selbst aktualisiert. Eine Zeile von vor dem Schalter hatte eine
+ * Liste je Bestandteil (oder den Schalter `autoUpdateHaproxy`): wer dort etwas
+ * selbsttätig aktualisieren ließ, bekommt jetzt HAPM selbsttätig, denn HAProxy
+ * und die übrigen kommen nur noch mit HAPM (`lib/updates/bundle.ts`).
  */
-export const DEFAULT_AUTO_UPDATE: readonly UpdateComponent[] = ['acme', 'crowdsec', 'crowdsec-bouncer', 'haproxy'];
-
-/** Die Reihenfolge der selbsttätigen Updates: HAPM zuletzt, es übergibt sich selbst. */
-export const AUTO_UPDATE_ORDER: readonly UpdateComponent[] = ['acme', 'crowdsec', 'crowdsec-bouncer', 'haproxy', 'hapm'];
-
-function readAutoUpdate(row: Partial<Settings>): UpdateComponent[] {
-  if (Array.isArray(row.autoUpdate)) {
-    return AUTO_UPDATE_ORDER.filter((component) => row.autoUpdate!.includes(component));
-  }
-  // Eine Zeile von vor der Auswahl: HAProxy nur, wenn es eingeschaltet war.
-  // Die übrigen bekommen die neue Vorgabe.
-  return DEFAULT_AUTO_UPDATE.filter(
-    (component) => component !== 'haproxy' || row.autoUpdateHaproxy === undefined || row.autoUpdateHaproxy === true
-  );
+function readAutoUpdate(row: { autoUpdate?: unknown; autoUpdateHaproxy?: unknown }): boolean {
+  if (typeof row.autoUpdate === 'boolean') return row.autoUpdate;
+  if (Array.isArray(row.autoUpdate)) return row.autoUpdate.length > 0;
+  if (row.autoUpdateHaproxy === false) return false;
+  return DEFAULTS.autoUpdate;
 }
 
 const DEFAULTS: SettingsData = {
   acmeEmail: null,
   publicUrl: null,
-  autoUpdateHaproxy: true,
-  autoUpdate: [...DEFAULT_AUTO_UPDATE],
+  autoUpdate: true,
   autoUpdateTime: '04:00',
   smtpHost: null,
   smtpPort: DEFAULT_SMTP_PORT,
@@ -99,12 +88,12 @@ const SETUP_STATUSES: readonly SetupStatus[] = ['open', 'done', 'skipped'];
  * später dazukam, fehlt in `notifyEvents`: beides gilt dann als Vorgabe.
  */
 export function withDefaults(row: Partial<Settings>): SettingsData {
-  const merged = { ...DEFAULTS, ...row } as SettingsData;
-  const autoUpdate = readAutoUpdate(row);
+  const merged = { ...DEFAULTS, ...row } as SettingsData & { autoUpdateHaproxy?: unknown };
+  // Der Schalter von vor der Auswahl je Bestandteil steht noch in alten Zeilen.
+  delete merged.autoUpdateHaproxy;
   return {
     ...merged,
-    autoUpdate,
-    autoUpdateHaproxy: autoUpdate.includes('haproxy'),
+    autoUpdate: readAutoUpdate(row),
     autoUpdateTime: merged.autoUpdateTime ?? DEFAULTS.autoUpdateTime,
     smtpPort: merged.smtpPort ?? DEFAULTS.smtpPort,
     smtpSecurity: merged.smtpSecurity ?? DEFAULTS.smtpSecurity,
@@ -146,7 +135,6 @@ export function settingsView(settings: Settings): SettingsView {
   return {
     acmeEmail: settings.acmeEmail,
     publicUrl: settings.publicUrl,
-    autoUpdateHaproxy: settings.autoUpdateHaproxy,
     autoUpdate: settings.autoUpdate,
     autoUpdateTime: settings.autoUpdateTime,
     smtpHost: settings.smtpHost,
@@ -247,8 +235,7 @@ export function normalizeRecipients(input: readonly unknown[]): string[] {
 export interface SettingsInput {
   acmeEmail?: string | null;
   publicUrl?: string | null;
-  autoUpdateHaproxy?: boolean;
-  autoUpdate?: UpdateComponent[];
+  autoUpdate?: boolean;
   autoUpdateTime?: string;
   smtpHost?: string | null;
   smtpPort?: number;
@@ -312,7 +299,7 @@ export function readSmtpInput(body: Record<string, unknown>): SettingsInput {
  */
 export function settingsPatch(
   input: SettingsInput,
-  current: Pick<Settings, 'notifyEvents'> & Partial<Pick<Settings, 'autoUpdate'>>,
+  current: Pick<Settings, 'notifyEvents'>,
   encryptPass: (plaintext: string) => string
 ): Partial<SettingsData> {
   const patch: Partial<SettingsData> = {};
@@ -326,17 +313,7 @@ export function settingsPatch(
     const value = input.publicUrl?.trim() || null;
     patch.publicUrl = value ? normalizePublicUrl(value) : null;
   }
-  // Die Liste gewinnt. Der alte Schalter nimmt HAProxy dazu oder heraus.
-  if (input.autoUpdate !== undefined || input.autoUpdateHaproxy !== undefined) {
-    let list: UpdateComponent[] = input.autoUpdate ?? current.autoUpdate ?? [...DEFAULT_AUTO_UPDATE];
-    if (input.autoUpdate === undefined && input.autoUpdateHaproxy !== undefined) {
-      list = input.autoUpdateHaproxy
-        ? [...list.filter((c) => c !== 'haproxy'), 'haproxy']
-        : list.filter((c) => c !== 'haproxy');
-    }
-    patch.autoUpdate = AUTO_UPDATE_ORDER.filter((component) => list.includes(component));
-    patch.autoUpdateHaproxy = patch.autoUpdate.includes('haproxy');
-  }
+  if (input.autoUpdate !== undefined) patch.autoUpdate = input.autoUpdate;
   if (input.autoUpdateTime !== undefined) {
     if (!validateTime(input.autoUpdateTime)) throw new ApiError(msg('Die Uhrzeit hat nicht die Form HH:MM.'));
     patch.autoUpdateTime = input.autoUpdateTime;

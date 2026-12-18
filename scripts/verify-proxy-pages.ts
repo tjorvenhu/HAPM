@@ -1,7 +1,7 @@
 /**
  * Die Passwortsperre und die Fehlerseiten gegen ein echtes HAProxy prüfen.
  *
- *   pnpm haproxy:verify-pages            # 2.4, 2.8 und 3.0
+ *   pnpm haproxy:verify-pages            # 2.4, 2.8, 3.0 und die mitgelieferte (lib/updates/bundle.json)
  *   pnpm haproxy:verify-pages 3.2        # eine bestimmte Fassung
  *
  * Braucht Docker. Das ist der Grund, warum es ein Skript ist und kein Test in
@@ -55,6 +55,7 @@ import {
   type PasswordLock,
 } from '../lib/haproxy/config';
 import { createPasswordLock } from '../lib/haproxy/password-lock';
+import { bundledVersion } from '../lib/updates/bundle';
 import { lockPages } from '../lib/haproxy/lock-page';
 import { renderErrorFile } from '../lib/haproxy/error-pages';
 import {
@@ -66,7 +67,7 @@ import {
 } from '../lib/haproxy/page-design';
 import { designPageLabel, designPageSizes, designSizeError, logoByteBudget } from '../lib/haproxy/design-pages';
 
-const VERSIONS = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['2.4', '2.8', '3.0'];
+const VERSIONS = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['2.4', '2.8', '3.0', bundledVersion('haproxy')];
 const PORT = 18480;
 /** Alles, was ein Formular anders kodiert als man denkt: Leerzeichen, Plus,
  *  Prozent, Und, Gleich, Umlaut, Anführungszeichen, Euro. */

@@ -236,7 +236,7 @@ wird es auf **jede** server-Zeile des Backends (`serverParams`,
 
 Mit Healthcheck (beim Dienst) bzw. Verbindungsprüfung (bei einer Regel) kommt
 `check-sni <Hauptdomain>` dazu, siehe unten. Die Belege stehen im Handbuch der
-Fassung hinter `haproxy:lts` (heute 3.4,
+mitgelieferten Fassung (heute 3.4,
 <https://www.haproxy.org/download/3.4/doc/configuration.txt>, Abschnitt 5.2).
 
 - **Ein Feld und nicht zwei Schalter.** „Prüfen ohne HTTPS"

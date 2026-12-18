@@ -6,9 +6,10 @@
  * damit den Rest (ausstellen, ausrollen, entfernen).
  *
  * acme.sh liegt in einem Volume unter `/root/.acme.sh`, zusammen mit Konto,
- * Zertifikaten und Erneuerungseinträgen. Das Abbild bringt eine Fassung unter
- * `/opt/acme.sh` mit, aus der beim ersten Start installiert wird. Danach
- * aktualisiert acme.sh sich selbst (`--upgrade`), unabhängig vom Abbild.
+ * Zertifikaten und Erneuerungseinträgen. Das Abbild bringt eine feste Fassung
+ * unter `/opt/acme.sh` mit (`lib/updates/bundle.json`), aus der beim ersten
+ * Start installiert wird. Mit einem neuen Abbild von HAPM zieht HAPM sie nach
+ * (`installBundledAcme`), von GitHub holt es nichts.
  */
 
 import { localExec } from './ssh';
@@ -157,29 +158,21 @@ export async function renewCertificates(): Promise<{ ok: boolean; output: string
   return { ok: res.code === 0, output: res.stdout.slice(-4000) };
 }
 
-export async function upgradeAcme(): Promise<{ ok: boolean; output: string }> {
-  const res = await localExec(`${buildCommand([ACME, '--upgrade', '--home', ACME_HOME])} 2>&1`, 180_000);
+/**
+ * acme.sh im Volume auf die Fassung unter `/opt/acme.sh` bringen, die das
+ * Abbild von HAPM mitbringt (`lib/updates/bundle.json`). Nicht `--upgrade`:
+ * das holte den neuesten Stand von GitHub, ungeprüft (acme.sh 3.1.8 lehnte
+ * auf diesem Weg über Nacht jeden Antrag mit ec-256 ab).
+ *
+ * `--install` über eine vorhandene Installation ist, was `--upgrade` nach dem
+ * Herunterladen selbst tut: Konto, Zertifikate und `account.conf` bleiben.
+ */
+export async function installBundledAcme(): Promise<{ ok: boolean; output: string }> {
+  const res = await localExec(
+    `cd ${shellEscape(ACME_SOURCE)} && ` +
+      buildCommand(['./acme.sh', '--install', '--home', ACME_HOME, '--no-cron', '--no-profile']) +
+      ' 2>&1',
+    180_000
+  );
   return { ok: res.code === 0, output: res.stdout.slice(-2000) };
-}
-
-/** Die neueste veröffentlichte Fassung, von GitHub. */
-export async function latestAcmeVersion(): Promise<string | null> {
-  const res = await fetch('https://api.github.com/repos/acmesh-official/acme.sh/releases/latest', {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'hapm' },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}.`);
-  const body = (await res.json()) as { tag_name?: string };
-  return body.tag_name ? body.tag_name.replace(/^v/, '') : null;
-}
-
-/** `3.1.2` gegen `3.1.10`: Zahl für Zahl, nicht als Text. */
-export function isNewerVersion(candidate: string, current: string): boolean {
-  const a = candidate.split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const b = current.split('.').map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const diff = (a[i] ?? 0) - (b[i] ?? 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
 }

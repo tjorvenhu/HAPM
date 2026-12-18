@@ -131,7 +131,7 @@ has HAProxy check it, reloads and fetches the certificates.
 - The HAProxy and CrowdSec logs in your browser, with search and filters
 - Audit log: who changed what and when, with filters and export (CSV, JSON Lines)
 - Audit log forwarding to a SIEM: syslog (UDP, TCP, TLS) and HTTP, for example Splunk HEC
-- One-click updates for HAPM, HAProxy, acme.sh and CrowdSec
+- HAPM updates on click or automatically, with tested versions of HAProxy, acme.sh and CrowdSec
 - Daily backups, optionally encrypted, and restore from the web interface
 - High availability: a second server takes over configuration and certificates
 - Email alerts on outages, expiring certificates and errors
@@ -291,7 +291,7 @@ services:
       start_period: 20s
 
   haproxy:
-    image: ${HAPROXY_IMAGE:-haproxy:lts}
+    image: ${HAPROXY_IMAGE:-haproxy:3.4.9}
     container_name: hapm-haproxy
     restart: unless-stopped
     network_mode: host
@@ -314,7 +314,7 @@ services:
         max-file: "3"
 
   crowdsec:
-    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:latest}
+    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.3}
     container_name: hapm-crowdsec
     restart: unless-stopped
     profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
@@ -336,7 +336,7 @@ services:
         max-file: "3"
 
   crowdsec-bouncer:
-    image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:latest}
+    image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:v0.3.1}
     container_name: hapm-crowdsec-bouncer
     restart: unless-stopped
     profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
@@ -448,8 +448,7 @@ needs HTTPS (TCP 443) to these hosts:
   `cloudflare-dns.com` and the API of the DNS provider (`api.cloudflare.com` or
   `api.hetzner.cloud`). With your own name server (RFC 2136) port 53 (TCP and
   UDP) to it instead, with Infoblox port 443 to the appliance
-- **Updates and countries:** `api.github.com`, `github.com`,
-  `codeload.github.com`, `download.db-ip.com`
+- **Countries:** `download.db-ip.com`
 - **CrowdSec:** `cdn-hub.crowdsec.net`, `hub-data.crowdsec.net`, and for the
   community blocklist `api.crowdsec.net` and `blocklists.api.crowdsec.net`
 
@@ -509,7 +508,7 @@ After a change: `docker compose up -d`.
 | `HAPM_STORAGE` | `./data` | Folder for all data on the server |
 | `TZ` | `Europe/Berlin` | Time zone for display and scheduled updates |
 | `HAPM_ACME_SERVER` | `letsencrypt` | Default certificate authority: `letsencrypt`, `letsencrypt_test`, `zerossl` or the URL of an ACME directory. An ACME server set under "General" takes precedence |
-| `HAPROXY_IMAGE` | `haproxy:lts` | HAProxy image. `haproxy:latest` follows the newest branch |
+| `HAPROXY_IMAGE` | `haproxy:3.4.9` | HAProxy image. HAPM never replaces an image from another repository |
 | `HAPM_IMAGE` | `ghcr.io/tjorvenhu/hapm:latest` | HAPM image |
 | `HAPM_CROWDSEC_OFF` | empty | `1`: CrowdSec is not part of the stack, Compose neither pulls its images nor creates containers. See [CrowdSec (WAF)](#crowdsec-waf) |
 | `HAPM_SPOA_PORT` | `7423` | Port on which HAProxy reaches the CrowdSec bouncer. Only on `127.0.0.1` |
@@ -542,7 +541,7 @@ or allow addresses by hand and add rule sets, for example for WordPress.
 | Outbound HTTPS to the CrowdSec hub | The rules come from `cdn-hub.crowdsec.net` and `hub-data.crowdsec.net`, see [Corporate networks](#corporate-networks-firewall-and-proxy) |
 | Port `127.0.0.1:7423` free | HAProxy reaches the bouncer there. A different port: `HAPM_SPOA_PORT` |
 | Roughly 100 MB of additional memory | Measured at idle: CrowdSec about 75 MB, the bouncer about 10 MB. More with the OWASP rules |
-| HAProxy 2.4 or newer | The `haproxy:lts` image meets this |
+| HAProxy 2.4 or newer | The bundled image meets this |
 
 > [!NOTE]
 > By default, CrowdSec reports the addresses it blocks to the CrowdSec Central
@@ -687,14 +686,20 @@ flowchart LR
 
 ### Updating
 
-In the web interface under **"Updates"**. HAPM reports new images of itself, of
-HAProxy and of CrowdSec, and a new acme.sh. A new HAProxy checks the existing configuration
-before the switch. If it does not start, the old one keeps running.
+In the web interface under **"Updates"**. Only HAPM itself is updated. Every
+HAPM release ships fixed, tested versions of HAProxy, CrowdSec, the bouncer and
+acme.sh and brings the containers to them after starting. New versions of these
+components therefore arrive with the next HAPM update, not on their own. A new
+HAProxy checks the existing configuration before the switch. If it does not
+start, the old one keeps running.
 
-**Automatically:** once a day at a fixed time, HAPM installs what you tick
-there. The default is everything except HAPM itself (HAProxy, acme.sh, CrowdSec
-and the bouncer). HAPM can be added, but is unreachable for about a minute
-during the swap.
+**Automatically:** once a day at a fixed time, HAPM installs a new image of
+itself if there is one (default: on). The interface is unreachable for about a
+minute, HAProxy for a few seconds.
+
+If you run HAProxy or CrowdSec from your own image (`HAPROXY_IMAGE`,
+`CROWDSEC_IMAGE`, `CROWDSEC_BOUNCER_IMAGE` in `.env`), HAPM does not replace
+those containers. A newer version installed by hand stays as well.
 
 **An older installation does not get new containers** (such as CrowdSec)
 through the Updates page: it only swaps images of existing containers. Run the

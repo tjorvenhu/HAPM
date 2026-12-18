@@ -444,8 +444,6 @@ export const mail: Dictionary = {
   'Update verfügbar: neues Abbild für {component}': 'Update available: new image for {component}',
   'Update für {component} verfügbar': 'Update for {component} available',
   'Für {component} auf {node} gibt es eine neue Fassung.': 'A new version of {component} on {node} is available.',
-  'HAProxy wird um {time} Uhr selbsttätig aktualisiert. Unter „Updates“ geht es auch sofort.':
-    'HAProxy will be updated automatically at {time}. You can also update right away under “Updates”.',
   'Eingespielt wird es unter „Updates“. Von selbst geschieht nichts.': 'You can install it under “Updates”. Nothing happens on its own.',
   'Updates ansehen': 'View updates',
   '{component} aktualisiert auf {version}': '{component} updated to {version}',
@@ -493,4 +491,6 @@ export const mail: Dictionary = {
   "Das Logo aus der Darstellung passt mit den jetzigen Texten nicht in die Seiten, die höchstens {max} Bytes haben dürfen. Statt seiner steht der Name.": "With the current texts, the logo from Appearance does not fit into the pages, which may have at most {max} bytes. The name is shown instead.",
   "Das Logo aus der Darstellung passt mit den jetzigen Texten nicht in die Seiten, die höchstens {max} Bytes haben dürfen. Die Seiten zeigen deshalb kein Logo, und einen Namen gibt es in der Darstellung nicht.": "With the current texts, the logo from Appearance does not fit into the pages, which may have at most {max} bytes. The pages therefore show no logo, and Appearance has no name set.",
   "Die helle Fassung des Logos passt nicht zusätzlich in die Seiten. Im dunklen Modus steht deshalb das Logo selbst.": "The light version of the logo does not fit into the pages as well. In dark mode the logo itself is shown.",
+  "HAPM wird um {time} Uhr selbsttätig aktualisiert. Unter „Updates“ geht es auch sofort.":
+    "HAPM is updated automatically at {time}. Under “Updates” you can do it right away.",
 };

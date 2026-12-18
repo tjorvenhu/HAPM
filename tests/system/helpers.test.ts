@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isNewerVersion, parseAcmeVersion } from '@/lib/acme';
+import { parseAcmeVersion } from '@/lib/acme';
+import { isNewerVersion } from '@/lib/updates/bundle';
 import { formatLogLine } from '@/lib/haproxy-log';
 import { validateTime } from '@/lib/settings';
 

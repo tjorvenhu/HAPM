@@ -373,14 +373,9 @@ export const system: Dictionary = {
   "acme.sh oder das Zertifikatsverzeichnis fehlt.": "acme.sh or the certificate directory is missing.",
 
   // Updates: `app/(app)/updates`, `components/system`, `lib/updates`, `app/api/updates`
-  'Neue Abbilder der Container und neue Fassungen von acme.sh.': 'New images of the containers and new versions of acme.sh.',
   'Jetzt prüfen': 'Check now',
   'Vor dem Tausch prüft das neue Abbild die vorhandene Konfiguration. Lehnt es sie ab, bleibt alles unverändert. Beim Tausch ist HAProxy für wenige Sekunden nicht erreichbar. Startet der neue Container nicht, kommt der bisherige zurück.':
     'Before the swap, the new image checks the existing configuration. If it rejects it, everything stays unchanged. During the swap, HAProxy is unreachable for a few seconds. If the new container does not start, the previous one comes back.',
-  'HAPM ersetzt den eigenen Container durch das neue Abbild. Die Oberfläche ist dabei kurz nicht erreichbar und lädt danach neu. HAProxy läuft währenddessen weiter. Startet der neue Container nicht, kommt der bisherige zurück.':
-    'HAPM replaces its own container with the new image. The interface is briefly unreachable and reloads afterward. HAProxy keeps running meanwhile. If the new container does not start, the previous one comes back.',
-  'acme.sh aktualisiert sich selbst auf die neueste Fassung. HAProxy und die vorhandenen Zertifikate bleiben unberührt.':
-    'acme.sh updates itself to the latest version. HAProxy and the existing certificates are not affected.',
   'Die Updates konnten nicht geladen werden.': 'The updates could not be loaded.',
   '{component}: Update fehlgeschlagen': '{component}: update failed',
   'Das laufende Abbild ist schon das neueste. Es wurde nichts getauscht.': 'The running image is already the latest. Nothing was swapped.',
@@ -392,7 +387,6 @@ export const system: Dictionary = {
   '{count} Updates sind verfügbar.': '{count} updates are available.',
   'Bei einem Bestandteil ist das Ergebnis unbekannt. Der Grund steht auf seiner Karte.': 'For one component the result is unknown. Its card shows the reason.',
   'Bei {count} Bestandteilen ist das Ergebnis unbekannt. Der Grund steht auf der jeweiligen Karte.': 'For {count} components the result is unknown. Each card shows the reason.',
-  'Alle Bestandteile sind aktuell.': 'All components are up to date.',
   '{component} aktualisieren?': 'Update {component}?',
   'Jetzt aktualisieren': 'Update now',
   'Das Update ließ sich nicht starten.': 'The update could not be started.',
@@ -461,7 +455,6 @@ export const system: Dictionary = {
   'Das Abbild ist auf einen Digest festgelegt. Ein Update gibt es dann nur von Hand.': 'The image is pinned to a digest. Updates are then manual only.',
   'Das Abbild ist lokal gebaut und stammt aus keiner Registry.': 'The image was built locally and does not come from a registry.',
   'acme.sh ist nicht installiert.': 'acme.sh is not installed.',
-  'GitHub nennt keine Fassung.': 'GitHub reports no version.',
   // Fenster der Läufe: `components/runs/`
   'Diesen Lauf gibt es nicht.': 'This run does not exist.',
   'Fehlgeschlagen bei: {step}': 'Failed at: {step}',
@@ -784,7 +777,6 @@ export const system: Dictionary = {
   'max@example.com': 'jane@example.com',
   'Das Passwort geben Sie selbst an die Person weiter. HAPM verschickt es nicht.': 'You pass the password on to the person yourself. HAPM does not send it.',
   'Das Feld {field} erwartet einen Text.': 'The field {field} expects text.',
-  'Der Schalter für selbsttätige Updates kennt nur an und aus.': 'The automatic updates switch is either on or off.',
   'Der SMTP-Port ist eine Zahl zwischen 1 und 65535.': 'The SMTP port is a number between 1 and 65535.',
   'Die Verschlüsselung ist STARTTLS, TLS oder keine.': 'The encryption is STARTTLS, TLS, or none.',
   'Das SMTP-Passwort muss ein Text sein.': 'The SMTP password must be text.',
@@ -1002,18 +994,55 @@ export const system: Dictionary = {
     'Test mail sent',
   'DNS-Eintrag angelegt':
     'DNS record created',
-  // Selbsttätige Updates je Bestandteil
-  'Beim Tausch ist HAProxy wenige Sekunden nicht erreichbar.':
-    'HAProxy is unreachable for a few seconds during the swap.',
-  'acme.sh aktualisiert sich selbst. Nichts wird unterbrochen.': 'acme.sh updates itself. Nothing is interrupted.',
-  'Während des Tauschs gehen Anfragen ungeprüft durch.': 'During the swap, requests pass unchecked.',
-  'Die Oberfläche ist etwa eine Minute weg. Vorgabe: nur auf Klick.':
-    'The interface is gone for about a minute. Default: only on click.',
-  'Selbsttätig aktualisiert wird täglich um {time} Uhr: {components}.': 'Updated automatically every day at {time}: {components}.',
-  'Nichts wird selbsttätig aktualisiert.': 'Nothing is updated automatically.',
-  'Zur eingestellten Uhrzeit prüft HAPM, ob es Neues gibt, und spielt es für die gewählten Bestandteile nacheinander ein, HAPM selbst zuletzt.':
-    'At the set time, HAPM checks for new versions and installs them for the selected components one after another, HAPM itself last.',
-  'Selbsttätige Updates sind eine Liste aus {components}.': 'Automatic updates are a list of {components}.',
+  // Updates: HAPM und die mitgelieferten Fassungen
+  "HAPM ersetzt den eigenen Container durch das neue Abbild. Die Oberfläche ist dabei kurz nicht erreichbar und lädt danach neu. HAProxy läuft währenddessen weiter. Startet der neue Container nicht, kommt der bisherige zurück. Danach bringt HAPM HAProxy, CrowdSec und acme.sh auf die Fassungen, die es mitbringt.":
+    "HAPM replaces its own container with the new image. The interface is briefly unreachable and reloads afterwards. HAProxy keeps running meanwhile. If the new container does not start, the previous one comes back. Afterwards HAPM brings HAProxy, CrowdSec and acme.sh to the versions it ships with.",
+  "acme.sh wird aus dem Abbild von HAPM neu installiert. Konto, Zertifikate und Einstellungen bleiben.":
+    "acme.sh is reinstalled from the HAPM image. Account, certificates and settings stay.",
+  "Mitgelieferte Fassung":
+    "Bundled version",
+  "HAPM ist aktuell, alles läuft in der mitgelieferten Fassung.":
+    "HAPM is up to date, everything runs in the bundled version.",
+  "{component} angleichen?":
+    "Align {component}?",
+  "Jetzt angleichen":
+    "Align now",
+  "HAPM aktualisiert sich täglich um {time} Uhr selbst, wenn es ein neues Abbild gibt.":
+    "HAPM updates itself every day at {time} when there is a new image.",
+  "HAPM aktualisiert sich nicht selbst. Neue Fassungen gibt es hier auf Klick.":
+    "HAPM does not update itself. New versions are installed here on click.",
+  "HAPM und die mitgelieferten Fassungen von HAProxy, CrowdSec und acme.sh.":
+    "HAPM and the bundled versions of HAProxy, CrowdSec and acme.sh.",
+  "Neuer als mitgeliefert":
+    "Newer than bundled",
+  "Eigenes Abbild":
+    "Own image",
+  "Angleichen":
+    "Align",
+  "Mitgeliefert":
+    "Bundled",
+  "Von Hand eingespielt. HAPM spielt keine ältere Fassung darüber.":
+    "Installed by hand. HAPM does not install an older version over it.",
+  "Aus einem eigenen Abbild, eingestellt in der .env. HAPM ersetzt es nicht.":
+    "From your own image, set in the .env. HAPM does not replace it.",
+  "Zur eingestellten Uhrzeit sieht HAPM nach, ob es ein neues Abbild von HAPM gibt, und spielt es ein. HAProxy, CrowdSec und acme.sh folgen nicht ihren eigenen Veröffentlichungen: jede Fassung von HAPM bringt geprüfte Fassungen mit und gleicht sie nach dem Start an.":
+    "At the set time, HAPM checks for a new HAPM image and installs it. HAProxy, CrowdSec and acme.sh do not follow their own releases: every HAPM release ships tested versions of them and aligns them after starting.",
+  "Die Oberfläche ist etwa eine Minute weg, HAProxy wenige Sekunden.":
+    "The interface is gone for about a minute, HAProxy for a few seconds.",
+  "HAPM selbsttätig aktualisieren":
+    "Update HAPM automatically",
+  "Einzelne Bestandteile lassen sich nicht mehr selbsttätig aktualisieren. HAProxy kommt mit HAPM, siehe autoUpdate.":
+    "Single components can no longer be updated automatically. HAProxy comes with HAPM, see autoUpdate.",
+  "Der Schalter für das selbsttätige Update von HAPM kennt nur an und aus.":
+    "The switch for the automatic update of HAPM is either on or off.",
+  "{component} läuft schon in der Fassung, die HAPM mitbringt.":
+    "{component} already runs in the version HAPM ships with.",
+  "{component} läuft in einer neueren Fassung, als HAPM mitbringt. HAPM ersetzt sie nicht.":
+    "{component} runs in a newer version than HAPM ships with. HAPM does not replace it.",
+  "{component} läuft aus einem eigenen Abbild. HAPM ersetzt es nicht.":
+    "{component} runs from its own image. HAPM does not replace it.",
+  "Der Stand von {component} ist unbekannt: {error}":
+    "The state of {component} is unknown: {error}",
   'Anbindung entfernen?': 'Remove connection?',
   'Angebundene Domains und ihr Zugang zum DNS-Anbieter.': 'Connected domains and their access to the DNS provider.',
   'Der neue Token muss dieselbe Zone sehen. Sonst wird er abgelehnt, und der bisherige bleibt stehen.': 'The new token must see the same zone. Otherwise it is rejected and the current one stays in place.',

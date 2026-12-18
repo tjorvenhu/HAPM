@@ -57,9 +57,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
-  # Was nur ein echtes HAProxy zeigen kann: Fehler- und Sperrseiten, Ziele mit
-  # HTTPS, auf mehreren Fassungen. Die Runner haben Docker, lokal fehlt es oft.
-  # Ein Abbild entsteht erst, wenn auch das besteht.
+  # Was nur echte Container zeigen können: Fehler- und Sperrseiten, Ziele mit
+  # HTTPS, CrowdSec mit Bouncer und WAF über HTTP/1.1, 2 und 3. Geprüft werden
+  # die Fassungen, die das Abbild mitbringt (lib/updates/bundle.json): HAPM
+  # spielt sie auf jedem Server ein, also müssen sie hier bestehen. Die Runner
+  # haben Docker, lokal fehlt es oft. Ein Abbild entsteht erst, wenn auch das
+  # besteht.
   haproxy:
     runs-on: ubuntu-latest
     steps:
@@ -72,6 +75,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm haproxy:verify-pages
       - run: pnpm haproxy:verify-tls
+      - run: pnpm crowdsec:verify
 
   # Jede Architektur baut auf einem Rechner ihrer Art. Zusammen auf einem
   # amd64-Rechner liefe arm64 im Emulator und bräuchte ein Vielfaches der Zeit.

@@ -30,10 +30,11 @@
  * Die Anfragen schickt curl aus Debian (das einzige gängige Abbild mit HTTP/3),
  * und jede prüft, dass wirklich das verlangte Protokoll ausgehandelt wurde.
  *
- * Die Abbilder werden vorher geholt: geprüft wird, was das nächste
- * selbsttätige Update einspielen würde. Eine andere Fassung prüfen:
- *   HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.2 pnpm crowdsec:verify
+ * Geprüft werden die Fassungen, die HAPM mitbringt (`lib/updates/bundle.json`).
+ * Eine neue Fassung vor dem Eintragen prüfen:
+ *   HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.4 pnpm crowdsec:verify
  *   HAPM_VERIFY_BOUNCER_IMAGE=crowdsecurity/spoa-bouncer:<tag> pnpm crowdsec:verify
+ *   HAPM_VERIFY_HAPROXY_IMAGE=haproxy:<fassung> pnpm crowdsec:verify
  *
  * Wer `CROWDSEC_LINES`, die SPOE-Datei oder die Dateien für CrowdSec ändert,
  * lässt dieses Skript laufen, ebenso vor dem Freigeben einer neuen Fassung von
@@ -46,6 +47,7 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderBaseConfig } from '../lib/haproxy/base-config';
+import { bundledImage, bundledVersion } from '../lib/updates/bundle';
 import {
   addScope,
   addService,
@@ -70,9 +72,10 @@ const NETWORK = 'hapm-verify-crowdsec';
 const PREFIX = 'hapm-verify-cs';
 const PORT = 18443;
 const KEY = 'verify0123456789abcdef0123456789abcdef';
-const VERSIONS = ['2.4', '2.8', '3.0', 'lts'];
-const CROWDSEC_IMAGE = process.env.HAPM_VERIFY_CROWDSEC_IMAGE || 'crowdsecurity/crowdsec:latest';
-const BOUNCER_IMAGE = process.env.HAPM_VERIFY_BOUNCER_IMAGE || 'crowdsecurity/spoa-bouncer:latest';
+const VERSIONS = ['2.4', '2.8', '3.0', bundledVersion('haproxy')];
+const CROWDSEC_IMAGE = process.env.HAPM_VERIFY_CROWDSEC_IMAGE || bundledImage('crowdsec');
+const BOUNCER_IMAGE = process.env.HAPM_VERIFY_BOUNCER_IMAGE || bundledImage('crowdsec-bouncer');
+const HAPROXY_IMAGE = process.env.HAPM_VERIFY_HAPROXY_IMAGE || bundledImage('haproxy');
 const CLIENT_IMAGE = 'debian:trixie-slim';
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -330,7 +333,7 @@ function startHaproxy(dir: string, global: boolean): void {
   docker([
     'run', '-d', '--name', `${PREFIX}-haproxy`, '--network', NETWORK, '-p', `127.0.0.1:${PORT}:443`, '--user', 'root',
     '-v', `${join(dir, 'etc')}:/etc/haproxy:ro`, '-v', `${join(dir, 'run')}:/run/haproxy`,
-    'haproxy:lts', 'haproxy', '-f', '/etc/haproxy/haproxy.cfg',
+    HAPROXY_IMAGE, 'haproxy', '-f', '/etc/haproxy/haproxy.cfg',
   ]);
 }
 
@@ -338,7 +341,7 @@ async function main(): Promise<void> {
   docker(['version', '--format', '{{.Server.Version}}']);
   cleanup();
   console.log('Abbilder holen');
-  for (const image of [CROWDSEC_IMAGE, BOUNCER_IMAGE, 'haproxy:lts', CLIENT_IMAGE]) {
+  for (const image of [CROWDSEC_IMAGE, BOUNCER_IMAGE, HAPROXY_IMAGE, CLIENT_IMAGE]) {
     const pulled = quiet(['pull', '-q', image]);
     check(image, pulled.status === 0, pulled.status === 0 ? '' : pulled.stderr.trim());
   }
@@ -349,12 +352,14 @@ async function main(): Promise<void> {
     console.log('haproxy -c');
     for (const version of VERSIONS) {
       for (const global of [false, true]) {
-        // HTTP/3 gibt es in den offiziellen Abbildern erst mit `lts`. Die Zeilen
-        // gehören zur Grundkonfiguration und nicht zu CrowdSec.
+        // HTTP/3 gibt es in den offiziellen Abbildern erst mit der mitgelieferten
+        // Fassung. Die Zeilen gehören zur Grundkonfiguration und nicht zu CrowdSec.
         const text = config(global);
         writeFileSync(
           join(dir, 'etc/haproxy.cfg'),
-          version === 'lts' ? text : text.split('\n').filter((line) => !/quic|alt-svc/.test(line)).join('\n')
+          version === bundledVersion('haproxy')
+            ? text
+            : text.split('\n').filter((line) => !/quic|alt-svc/.test(line)).join('\n')
         );
         const checked = quiet([
           'run', '--rm', '--add-host', `${PREFIX}-bouncer:127.0.0.1`, '--add-host', `${PREFIX}-ziel:127.0.0.1`,
@@ -368,7 +373,7 @@ async function main(): Promise<void> {
     console.log('Stack starten');
     docker(['network', 'create', NETWORK]);
     docker([
-      'run', '-d', '--name', `${PREFIX}-ziel`, '--network', NETWORK, 'haproxy:lts', 'sh', '-c',
+      'run', '-d', '--name', `${PREFIX}-ziel`, '--network', NETWORK, HAPROXY_IMAGE, 'sh', '-c',
       'printf "global\\ndefaults\\n mode http\\n timeout client 5s\\n timeout server 5s\\n timeout connect 5s\\nfrontend f\\n bind :8000\\n http-request return status 200 content-type text/plain string ziel\\n" > /tmp/z.cfg && haproxy -f /tmp/z.cfg',
     ]);
     docker([
@@ -484,9 +489,11 @@ async function main(): Promise<void> {
   } finally {
     cleanup();
     rmSync(dir, { recursive: true, force: true });
+    // Im finally: ein Abschnitt, der nach einer abgelaufenen Wartezeit mit
+    // `return` aufhört, endete sonst mit 0, und die CI hielte ihn für bestanden.
+    console.log(failures === 0 ? '\nAlles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`);
+    process.exitCode = failures === 0 ? 0 : 1;
   }
-  console.log(failures === 0 ? '\nAlles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`);
-  process.exitCode = failures === 0 ? 0 : 1;
 }
 
 void main().catch((err) => {

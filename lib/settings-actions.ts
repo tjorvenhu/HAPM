@@ -19,8 +19,6 @@
  * Beim ACME-Server ebenso der EAB-Schlüssel (`changeCertificateSettings`).
  */
 
-import { UPDATE_COMPONENTS } from './updates/actions';
-import type { UpdateComponent } from './types';
 import { ApiError } from './api';
 import { msg } from './i18n';
 import { logAudit } from './audit';
@@ -52,9 +50,8 @@ const TEXT_FIELDS = ['acmeEmail', 'publicUrl'] as const;
 const FIELD_LABELS: Record<keyof SettingsInput, string> = {
   acmeEmail: 'E-Mail für Let\'s Encrypt',
   publicUrl: 'Adresse von HAPM',
-  autoUpdateHaproxy: 'Selbsttätiges Update von HAProxy',
-  autoUpdate: 'Selbsttätige Updates',
-  autoUpdateTime: 'Uhrzeit für selbsttätige Updates',
+  autoUpdate: 'HAPM selbsttätig aktualisieren',
+  autoUpdateTime: 'Uhrzeit für das selbsttätige Update',
   smtpHost: 'SMTP-Server',
   smtpPort: 'SMTP-Port',
   smtpSecurity: 'SMTP-Verschlüsselung',
@@ -83,20 +80,18 @@ export function readSettingsInput(body: Record<string, unknown>): SettingsInput 
     input[field] = value;
   }
   Object.assign(input, readSmtpInput(body));
+  // HAProxy, CrowdSec und acme.sh kommen mit HAPM. Wer sie noch einzeln
+  // einschalten will, soll das erfahren, statt dass es still nichts tut.
   if ('autoUpdateHaproxy' in body) {
-    if (typeof body.autoUpdateHaproxy !== 'boolean') {
-      throw new ApiError(msg('Der Schalter für selbsttätige Updates kennt nur an und aus.'));
-    }
-    input.autoUpdateHaproxy = body.autoUpdateHaproxy;
+    throw new ApiError(
+      msg('Einzelne Bestandteile lassen sich nicht mehr selbsttätig aktualisieren. HAProxy kommt mit HAPM, siehe autoUpdate.')
+    );
   }
   if ('autoUpdate' in body) {
-    const list = body.autoUpdate;
-    if (!Array.isArray(list) || !list.every((entry) => UPDATE_COMPONENTS.includes(entry as UpdateComponent))) {
-      throw new ApiError(
-        msg('Selbsttätige Updates sind eine Liste aus {components}.', { components: UPDATE_COMPONENTS.join(', ') })
-      );
+    if (typeof body.autoUpdate !== 'boolean') {
+      throw new ApiError(msg('Der Schalter für das selbsttätige Update von HAPM kennt nur an und aus.'));
     }
-    input.autoUpdate = list as UpdateComponent[];
+    input.autoUpdate = body.autoUpdate;
   }
   if ('autoUpdateTime' in body) {
     if (typeof body.autoUpdateTime !== 'string') throw new ApiError(msg('Die Uhrzeit hat nicht die Form HH:MM.'));

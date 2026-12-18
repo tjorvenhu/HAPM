@@ -1,0 +1,6 @@
+{
+  "haproxy": "haproxy:3.4.9",
+  "crowdsec": "crowdsecurity/crowdsec:v1.8.3",
+  "crowdsec-bouncer": "crowdsecurity/spoa-bouncer:v0.3.1",
+  "acme": "3.1.8"
+}

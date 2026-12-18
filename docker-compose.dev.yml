@@ -68,7 +68,7 @@ services:
       start_period: 20s
 
   haproxy:
-    image: haproxy:lts
+    image: haproxy:3.4.9
     container_name: hapm-dev-haproxy
     restart: unless-stopped
     network_mode: service:hapm
@@ -86,7 +86,7 @@ services:
   # HAProxy teilt sich hier dieses Netz (unter Docker Desktop gibt es kein
   # Netz des Hosts), und 127.0.0.1:7423 ist dann derselbe Ort wie im Betrieb.
   crowdsec:
-    image: crowdsecurity/crowdsec:latest
+    image: crowdsecurity/crowdsec:v1.8.3
     container_name: hapm-dev-crowdsec
     restart: unless-stopped
     profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
@@ -105,7 +105,7 @@ services:
     entrypoint: ["/bin/sh", "-c", "mkdir -p /run/secrets /etc/crowdsec/acquis.d /etc/crowdsec/parsers/s02-enrich /etc/crowdsec/appsec-configs && cp /hapm-crowdsec/secrets/* /run/secrets/ && cp /hapm-crowdsec/config/acquis.d/hapm.yaml /etc/crowdsec/acquis.d/ && cp /hapm-crowdsec/config/parsers/s02-enrich/hapm-*.yaml /etc/crowdsec/parsers/s02-enrich/ && (cp /hapm-crowdsec/config/appsec-configs/hapm-*.yaml /etc/crowdsec/appsec-configs/ 2>/dev/null || true) && exec /bin/bash /docker_start.sh"]
 
   crowdsec-bouncer:
-    image: crowdsecurity/spoa-bouncer:latest
+    image: crowdsecurity/spoa-bouncer:v0.3.1
     container_name: hapm-dev-crowdsec-bouncer
     restart: unless-stopped
     profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]

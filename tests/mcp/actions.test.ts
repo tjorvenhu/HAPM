@@ -126,7 +126,7 @@ describe('Einstellungen über ein Token', () => {
   });
 
   it('nimmt alles andere wie die Oberfläche', () => {
-    const body = { exposure: 'public', notifyRecipients: ['ops@example.com'], autoUpdateHaproxy: true };
+    const body = { exposure: 'public', notifyRecipients: ['ops@example.com'], autoUpdate: true };
     expect(readServiceSettingsInput(body)).toEqual(readSettingsInput(body));
   });
 

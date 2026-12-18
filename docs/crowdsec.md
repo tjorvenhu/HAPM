@@ -16,8 +16,8 @@ schlägt er vor, CrowdSec global einzuschalten (Häkchen, vorbelegt).
 
 | Container | Abbild | Netz | Aufgabe |
 |---|---|---|---|
-| `hapm-crowdsec` | `crowdsecurity/crowdsec:latest` (CrowdSec 1.8) | Netz des Stacks, kein Port nach außen | Liest das Log von HAProxy, lokale API (8080), AppSec/WAF auf 7422 |
-| `hapm-crowdsec-bouncer` | `crowdsecurity/spoa-bouncer:latest` (Bouncer 0.3) | Netz des Stacks, Port 7423 nur auf `127.0.0.1` des Servers | Der SPOE-Agent, den HAProxy je Anfrage fragt |
+| `hapm-crowdsec` | `crowdsecurity/crowdsec:v1.8.3` (mitgeliefert, `lib/updates/bundle.json`) | Netz des Stacks, kein Port nach außen | Liest das Log von HAProxy, lokale API (8080), AppSec/WAF auf 7422 |
+| `hapm-crowdsec-bouncer` | `crowdsecurity/spoa-bouncer:v0.3.1` (mitgeliefert) | Netz des Stacks, Port 7423 nur auf `127.0.0.1` des Servers | Der SPOE-Agent, den HAProxy je Anfrage fragt |
 
 **Im Netz des Stacks, nicht im Netz des Hosts.** HAPM und HAProxy laufen im Netz
 des Hosts, weil sie Ports der Maschine belegen und sehen müssen (siehe
@@ -375,7 +375,7 @@ nur Methode, Pfad, Abfrage und Kopfzeilen. Hochladen großer Dateien geht damit
 weiter, nur eben ohne Prüfung des Inhalts.
 
 **HAProxy 2.4 oder neuer.** `http-request wait-for-body` gibt es erst seit 2.4.
-`pnpm crowdsec:verify` prüft die Zeilen gegen 2.4, 2.8, 3.0 und `lts`.
+`pnpm crowdsec:verify` prüft die Zeilen gegen 2.4, 2.8, 3.0 und die mitgelieferte Fassung.
 
 **Captcha gibt es nicht.** Ein Captcha bräuchte Schlüssel bei einem Anbieter
 (hCaptcha, reCAPTCHA, Turnstile) und eine Seite, die HAProxy ausliefert. Eine
@@ -459,13 +459,12 @@ anspringt.
   Art (WAF, Szenario, von Hand), häufigste Szenarien, Länder, Quellen, Ziele,
   Pfade, aktive Sperren, Größe der Community-Blocklist.
 - **Übersicht:** Kennzahlen und Zeilen zu CrowdSec.
-- **Updates:** beide Abbilder lassen sich wie HAProxy aktualisieren. Eine neue
-  Fassung von CrowdSec kann die WAF ohne Vorwarnung ändern (1.8.3 lehnte jede
-  Anfrage über HTTP/2 und 3 ab, siehe `url=pathq`). Wer sicher gehen will,
-  nimmt `crowdsec` und `crowdsec-bouncer` aus den selbsttätigen Updates, lässt
-  die Mail „Update verfügbar" an und spielt eine neue Fassung erst nach einem
-  grünen `pnpm crowdsec:verify` ein (das Skript holt dieselbe Fassung, siehe
-  „Prüfen").
+- **Updates:** beide Abbilder kommen in der Fassung, die HAPM mitbringt
+  (`lib/updates/bundle.json`, [`betrieb.md`](betrieb.md), „Updates"), und
+  folgen nicht ihren eigenen Veröffentlichungen. Eine neue Fassung von CrowdSec
+  kann die WAF ohne Vorwarnung ändern (1.8.3 lehnte jede Anfrage über HTTP/2
+  und 3 ab, siehe `url=pathq`): sie kommt erst nach einem grünen
+  `pnpm crowdsec:verify` in `bundle.json` (`pnpm bundle set crowdsec <tag>`).
 - **Benachrichtigungen**, Gruppe „CrowdSec" (nur, wo CrowdSec installiert ist):
   `crowdsec_down`, wenn CrowdSec oder der Bouncer zwei Prüfungen in Folge nicht
   läuft. Gemeldet wird nur, solange CrowdSec ein Ziel schützt, denn dann lässt
@@ -632,7 +631,7 @@ pnpm crowdsec:verify
 `scripts/verify-crowdsec.ts` startet echtes HAProxy, CrowdSec und den Bouncer in
 Docker, mit Konfigurationen, die über dieselben Funktionen entstehen wie im
 Betrieb. Geprüft wird, was nur die echten Programme zeigen: `haproxy -c` nimmt
-die Zeilen in 2.4, 2.8, 3.0 und `lts` an; die WAF lehnt `/.env` mit 403 ab, nur
+die Zeilen in 2.4, 2.8, 3.0 und der mitgelieferten Fassung an; die WAF lehnt `/.env` mit 403 ab, nur
 bei Zielen mit CrowdSec, global bei allen, und das Ereignis nennt die Domain;
 normaler Verkehr (Query mit Umlauten, JSON, Formulare, PUT, PATCH, DELETE,
 OPTIONS, Cookies, bei HTTP/1.1 auch die volle Adresse und WebSocket) geht über
@@ -648,11 +647,11 @@ dem einzigen gängigen Abbild, dessen curl HTTP/3 kann (das von curl und das aus
 Alpine können es nicht). Jede Anfrage prüft auch, dass wirklich das verlangte
 Protokoll ausgehandelt wurde, sonst wiche curl still auf HTTP/1.1 aus.
 
-**Die Abbilder holt das Skript vorher**, geprüft wird also, was das nächste
-selbsttätige Update einspielen würde, und die Ausgabe nennt die Fassung von
-CrowdSec. Eine bestimmte Fassung prüfen:
-`HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.2 pnpm crowdsec:verify`,
-für den Bouncer `HAPM_VERIFY_BOUNCER_IMAGE`.
+**Geprüft werden die mitgelieferten Fassungen** aus `lib/updates/bundle.json`,
+die Ausgabe nennt die von CrowdSec. Eine neue Fassung vor dem Eintragen prüfen:
+`HAPM_VERIFY_CROWDSEC_IMAGE=crowdsecurity/crowdsec:v1.8.4 pnpm crowdsec:verify`,
+für den Bouncer `HAPM_VERIFY_BOUNCER_IMAGE`, für HAProxy
+`HAPM_VERIFY_HAPROXY_IMAGE`. Die CI lässt das Skript vor jedem Abbild laufen.
 
 Wer `CROWDSEC_LINES`, die SPOE-Datei oder die Dateien für CrowdSec ändert, lässt
 es laufen, ebenso wenn CrowdSec oder der Bouncer eine neue Fassung bringen.

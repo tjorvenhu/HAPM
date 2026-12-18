@@ -1,7 +1,7 @@
 /**
  * HTTPS zum Ziel gegen ein echtes HAProxy prüfen.
  *
- *   pnpm haproxy:verify-tls              # 2.6, 3.0 und lts
+ *   pnpm haproxy:verify-tls              # 2.6, 3.0 und die mitgelieferte (lib/updates/bundle.json)
  *   pnpm haproxy:verify-tls 3.2          # eine bestimmte Fassung
  *
  * Braucht Docker und `openssl` auf dem Rechner, der es startet. Aus demselben
@@ -51,8 +51,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addService, backendCaTls, BACKEND_CA_DIR, type CreateServiceInput } from '../lib/haproxy/config';
 import { inspectCaUpload } from '../lib/haproxy/backend-ca';
+import { bundledVersion } from '../lib/updates/bundle';
 
-const VERSIONS = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['2.6', '3.0', 'lts'];
+const VERSIONS = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['2.6', '3.0', bundledVersion('haproxy')];
 const PORT = 18481;
 const CFG = '/usr/local/etc/haproxy/haproxy.cfg';
 const PEM = '/usr/local/etc/haproxy/ziel.pem';

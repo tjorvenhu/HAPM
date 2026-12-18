@@ -85,9 +85,11 @@ services:
       start_period: 20s
 
   haproxy:
-    # `lts` ist der aktuelle Langzeit-Zweig. HAPM meldet neue Abbilder und
-    # spielt sie auf Klick oder selbsttätig ein.
-    image: ${HAPROXY_IMAGE:-haproxy:lts}
+    # Die Fassungen von HAProxy, CrowdSec und Bouncer stehen fest: dieselben wie
+    # in lib/updates/bundle.json, geprüft vor jeder Veröffentlichung von HAPM.
+    # Ein neues Abbild von HAPM bringt neue mit und gleicht die Container an.
+    # Ein eigenes Abbild (HAPROXY_IMAGE in .env) lässt HAPM stehen.
+    image: ${HAPROXY_IMAGE:-haproxy:3.4.9}
     container_name: hapm-haproxy
     restart: unless-stopped
     network_mode: host
@@ -119,7 +121,7 @@ services:
   # Siehe docs/crowdsec.md.
 
   crowdsec:
-    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:latest}
+    image: ${CROWDSEC_IMAGE:-crowdsecurity/crowdsec:v1.8.3}
     container_name: hapm-crowdsec
     restart: unless-stopped
     # Ohne HAPM_CROWDSEC_OFF ein leeres Profil, also immer dabei. Mit
@@ -149,7 +151,7 @@ services:
   crowdsec-bouncer:
     # Der SPOE-Agent, den HAProxy je Anfrage fragt. Er fragt CrowdSec nach
     # Sperren und reicht die Anfrage an die WAF weiter.
-    image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:latest}
+    image: ${CROWDSEC_BOUNCER_IMAGE:-crowdsecurity/spoa-bouncer:v0.3.1}
     container_name: hapm-crowdsec-bouncer
     restart: unless-stopped
     profiles: ["${HAPM_CROWDSEC_OFF:+ohne-crowdsec}"]
